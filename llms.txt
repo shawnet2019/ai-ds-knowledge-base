@@ -1,0 +1,7 @@
+# AI & Data Science Knowledge Base
+
+> Multi-course, citation-backed technical notes and living Data Science playbooks.
+
+## 11-768: AI Agents (`cmu-11768`)
+
+- [L01: Course Overview: What Is an Agent?](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/01_course_overview_what_is_an_agent.md) — tags: ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems
