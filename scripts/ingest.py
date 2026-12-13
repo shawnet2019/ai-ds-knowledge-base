@@ -7,7 +7,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-import pymupdf4llm
 from youtube_transcript_api import YouTubeTranscriptApi
 
 from adapters.base import CourseItem, CourseManifest
@@ -39,20 +38,17 @@ def normalize_pdf_url(url: str) -> str:
 
 def fetch_slides(client: httpx.Client, url: str, out_dir: Path) -> str:
     pdf_path = out_dir / "slides.pdf"
-    md_path = out_dir / "slides.md"
-    if md_path.exists():
-        return "cached"
+    if pdf_path.exists() and pdf_path.stat().st_size > 1024:
+        return f"cached ({pdf_path.stat().st_size / (1024 * 1024):.1f} MB)"
 
     try:
-        resp = client.get(normalize_pdf_url(url), follow_redirects=True, timeout=45.0)
+        resp = client.get(normalize_pdf_url(url), follow_redirects=True, timeout=60.0)
         resp.raise_for_status()
         if b"%PDF" not in resp.content[:1024]:
-            return "not-a-pdf"
+            return f"not-a-pdf ({resp.headers.get('content-type', 'unknown')})"
         pdf_path.write_bytes(resp.content)
-        md_text = pymupdf4llm.to_markdown(str(pdf_path))
-        header = f"---\nsource_url: {url}\n---\n\n"
-        md_path.write_text(header + md_text, encoding="utf-8")
-        return f"ok ({len(md_text):,} chars)"
+        size_mb = len(resp.content) / (1024 * 1024)
+        return f"ok ({size_mb:.1f} MB)"
     except Exception as exc:
         return f"failed ({exc})"
 
@@ -78,9 +74,8 @@ def fetch_transcript(url: str, out_dir: Path) -> str:
             mm, ss = divmod(start, 60)
             text = snippet.text.replace("\n", " ").strip()
             lines.append(f"- [{mm:02d}:{ss:02d}](https://youtu.be/{video_id}?t={start}) {text}")
-        content = "\n".join(lines) + "\n"
-        md_path.write_text(content, encoding="utf-8")
-        time.sleep(1.0)  # polite pacing for YouTube
+        md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        time.sleep(4.0)  # polite pacing to avoid YouTube IP rate limits
         return f"ok ({len(transcript)} segments)"
     except Exception as exc:
         return f"failed ({type(exc).__name__}: {exc})"
@@ -113,8 +108,6 @@ def ingest_item(client: httpx.Client, course_raw_dir: Path, item: CourseItem) ->
     folder = "lectures" if item.kind == "lecture" else "assignments"
     item_dir = course_raw_dir / folder / item.slug
     item_dir.mkdir(parents=True, exist_ok=True)
-
-    # Save item metadata locally for downstream synthesis prep
     (item_dir / "meta.json").write_text(item.model_dump_json(indent=2), encoding="utf-8")
 
     statuses: list[str] = []
@@ -129,9 +122,9 @@ def ingest_item(client: httpx.Client, course_raw_dir: Path, item: CourseItem) ->
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ingest raw course artifacts from a CourseManifest.")
+    parser = argparse.ArgumentParser(description="Gather raw course materials (PDFs, transcripts, GitHub docs).")
     parser.add_argument("--course", required=True, help="Course ID, e.g. cmu-11768")
-    parser.add_argument("--items", nargs="*", help="Optional item IDs to ingest, e.g. L01 A1")
+    parser.add_argument("--items", nargs="*", help="Optional item IDs to ingest, e.g. L07 L13 L15")
     args = parser.parse_args()
 
     course_raw_dir = Path("raw") / args.course
@@ -145,8 +138,10 @@ def main() -> None:
         wanted = {i.upper() for i in args.items}
         items = [i for i in items if i.item_id.upper() in wanted]
 
-    print(f"Ingesting {len(items)} item(s) for {manifest.course.course_id}...\n")
-    with httpx.Client(headers={"User-Agent": "ai-ds-kb-ingester/1.0"}) as client:
+    print(f"Gathering materials for {len(items)} item(s) in {manifest.course.course_id}...\n")
+    # Force IPv4 to avoid WSL2 IPv6 "Network is unreachable" errors
+    transport = httpx.HTTPTransport(local_address="0.0.0.0", retries=2)
+    with httpx.Client(transport=transport, headers={"User-Agent": "ai-ds-kb-ingester/1.0"}) as client:
         for item in items:
             ingest_item(client, course_raw_dir, item)
     print("\nDone.")

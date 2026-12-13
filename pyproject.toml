@@ -8,7 +8,6 @@ dependencies = [
     "httpx>=0.29.0",
     "playwright>=1.66.0",
     "pydantic>=2.14.4",
-    "pymupdf4llm>=2.2",
     "pyyaml>=6.0.4",
     "youtube-transcript-api>=1.2.6",
 ]
