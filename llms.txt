@@ -5,3 +5,7 @@
 ## 11-768: AI Agents (`cmu-11768`)
 
 - [L01: Course Overview: What Is an Agent?](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/01_course_overview_what_is_an_agent.md) — tags: ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems
+
+## Recommended Papers
+
+- [Toolformer: Language Models Can Teach Themselves to Use Tools (2023)](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/papers/2302.04761_toolformer_language_models_can_teach_themselv.md) — recommended by: cmu-11768:L01, cmu-11768:L02 | tags: tool-use, self-supervised-learning, llm-agents, api-calling, in-context-learning, gpt-j

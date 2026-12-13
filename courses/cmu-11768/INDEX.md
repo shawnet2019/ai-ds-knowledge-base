@@ -19,3 +19,4 @@
 
 | Paper | Year | Referenced In | Tags |
 |---|---|---|---|
+| [Toolformer: Language Models Can Teach Themselves to Use Tools](../../papers/2302.04761_toolformer_language_models_can_teach_themselv.md) | 2023 | L01, L02 | tool-use, self-supervised-learning, llm-agents, api-calling, in-context-learning, gpt-j |
