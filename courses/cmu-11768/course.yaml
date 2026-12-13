@@ -1,0 +1,14 @@
+course_id: cmu-11768
+title: "11-768: AI Agents"
+institution: "Carnegie Mellon University"
+term: "Fall 2026"
+instructors:
+  - "Graham Neubig"
+  - "Daniel Fried"
+url: "https://www.cmu-agents.com/#/schedule"
+tags:
+  - ai-agents
+  - llm-systems
+  - tool-use
+  - reinforcement-learning
+  - evaluation
