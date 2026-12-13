@@ -1,6 +1,6 @@
 # AI & Data Science Knowledge Base
 
-> Multi-course, citation-backed technical notes and living Data Science playbooks.
+> Multi-course, citation-backed technical notes, foundational papers, and living Data Science playbooks.
 
 ## 11-768: AI Agents (`cmu-11768`)
 

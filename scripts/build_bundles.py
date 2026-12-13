@@ -5,6 +5,7 @@ import yaml
 
 REPO_RAW_BASE = "https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main"
 COURSES_DIR = Path("courses")
+PAPERS_DIR = Path("papers")
 PLAYBOOKS_DIR = Path("playbooks")
 
 
@@ -24,7 +25,28 @@ def collect_markdown(directory: Path) -> list[tuple[Path, dict, str]]:
     return [(p, *parse_frontmatter(p)) for p in sorted(directory.glob("*.md"))]
 
 
-def build_course_index(course_dir: Path, course_meta: dict, lectures: list, assignments: list) -> None:
+def filter_course_papers(course_id: str, papers: list[tuple[Path, dict, str]]) -> list[tuple[Path, dict, list[str]]]:
+    matched = []
+    for path, meta, _ in papers:
+        recs = meta.get("recommended_by") or []
+        course_refs = []
+        for r in recs:
+            if r == course_id:
+                course_refs.append("Course")
+            elif isinstance(r, str) and r.startswith(f"{course_id}:"):
+                course_refs.append(r.split(":", 1)[1])
+        if course_refs:
+            matched.append((path, meta, course_refs))
+    return matched
+
+
+def build_course_index(
+    course_dir: Path,
+    course_meta: dict,
+    lectures: list,
+    assignments: list,
+    course_papers: list,
+) -> None:
     lines = [
         f"# {course_meta.get('title', course_dir.name)}",
         "",
@@ -50,6 +72,13 @@ def build_course_index(course_dir: Path, course_meta: dict, lectures: list, assi
             f"| {meta.get('item_id', '-')} | [{meta.get('title', path.stem)}](assignments/{path.name}) | {tags} |"
         )
 
+    lines.extend(["", "## Recommended Papers", "", "| Paper | Year | Referenced In | Tags |", "|---|---|---|---|"])
+    for path, meta, refs in course_papers:
+        tags = ", ".join(meta.get("tags", []))
+        lines.append(
+            f"| [{meta.get('title', path.stem)}](../../papers/{path.name}) | {meta.get('year', '-')} | {', '.join(refs)} | {tags} |"
+        )
+
     (course_dir / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -57,28 +86,45 @@ def main() -> None:
     llms_index = [
         "# AI & Data Science Knowledge Base",
         "",
-        "> Multi-course, citation-backed technical notes and living Data Science playbooks.",
+        "> Multi-course, citation-backed technical notes, foundational papers, and living Data Science playbooks.",
         "",
     ]
     full_chunks = ["# AI & Data Science Knowledge Base (Full Bundle)\n"]
     total_docs = 0
+
+    papers = collect_markdown(PAPERS_DIR)
 
     for course_dir in sorted(p for p in COURSES_DIR.iterdir() if p.is_dir()):
         course_yaml = course_dir / "course.yaml"
         if not course_yaml.exists():
             continue
         course_meta = yaml.safe_load(course_yaml.read_text(encoding="utf-8")) or {}
+        course_id = course_meta.get("course_id", course_dir.name)
         lectures = collect_markdown(course_dir / "lectures")
         assignments = collect_markdown(course_dir / "assignments")
+        course_papers = filter_course_papers(course_id, papers)
 
-        build_course_index(course_dir, course_meta, lectures, assignments)
+        build_course_index(course_dir, course_meta, lectures, assignments, course_papers)
 
-        llms_index.extend([f"## {course_meta.get('title', course_dir.name)} (`{course_dir.name}`)", ""])
+        llms_index.extend([f"## {course_meta.get('title', course_dir.name)} (`{course_id}`)", ""])
         for path, meta, body in lectures + assignments:
             rel = path.as_posix()
             tags = ", ".join(meta.get("tags", []))
             llms_index.append(
                 f"- [{meta.get('item_id', '')}: {meta.get('title', path.stem)}]({REPO_RAW_BASE}/{rel}) — tags: {tags}"
+            )
+            full_chunks.append(f"\n---\n\n<!-- source: {rel} -->\n\n{body}\n")
+            total_docs += 1
+        llms_index.append("")
+
+    if papers:
+        llms_index.extend(["## Recommended Papers", ""])
+        for path, meta, body in papers:
+            rel = path.as_posix()
+            recs = ", ".join(meta.get("recommended_by", []))
+            tags = ", ".join(meta.get("tags", []))
+            llms_index.append(
+                f"- [{meta.get('title', path.stem)} ({meta.get('year', '')})]({REPO_RAW_BASE}/{rel}) — recommended by: {recs} | tags: {tags}"
             )
             full_chunks.append(f"\n---\n\n<!-- source: {rel} -->\n\n{body}\n")
             total_docs += 1
