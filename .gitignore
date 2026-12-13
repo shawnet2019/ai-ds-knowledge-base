@@ -1,0 +1,18 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local-only raw course artifacts & databases
+raw/
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.db
+.DS_Store
