@@ -5,8 +5,8 @@
 ## 11-768: AI Agents (`cmu-11768`)
 
 - [L01: Course Overview: What Is an Agent?](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/01_course_overview_what_is_an_agent.md) — tags: ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems
-- [L02: Agent Capabilities 1: Tool Use](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/L02_SLUG.md) — tags: tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation
-- [L03: Agent Capabilities 2: Context Management for Long-Context Agents](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/L03_SLUG.md) — tags: long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding
+- [L02: Agent Capabilities 1: Tool Use](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/02_agent_capabilities_1_tool_use.md) — tags: tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation
+- [L03: Agent Capabilities 2: Context Management for Long-Context Agents](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/03_agent_capabilities_2_context_management_for_long_context_age.md) — tags: long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding
 
 ## Recommended Papers
 

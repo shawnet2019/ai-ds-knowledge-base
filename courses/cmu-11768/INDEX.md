@@ -9,8 +9,8 @@
 | ID | Title | Date | Tags |
 |---|---|---|---|
 | L01 | [Course Overview: What Is an Agent?](lectures/01_course_overview_what_is_an_agent.md) | Tue, Aug 25 | ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems |
-| L02 | [Agent Capabilities 1: Tool Use](lectures/L02_SLUG.md) | Thu, Aug 27 | tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation |
-| L03 | [Agent Capabilities 2: Context Management for Long-Context Agents](lectures/L03_SLUG.md) | Tue, Sep 1 | long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding |
+| L02 | [Agent Capabilities 1: Tool Use](lectures/02_agent_capabilities_1_tool_use.md) | Thu, Aug 27 | tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation |
+| L03 | [Agent Capabilities 2: Context Management for Long-Context Agents](lectures/03_agent_capabilities_2_context_management_for_long_context_age.md) | Tue, Sep 1 | long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding |
 
 ## Assignments
 

@@ -91,7 +91,7 @@ An agent in production spans five distinct infrastructure layers [51:52](https:/
 
 ---
 
-<!-- source: courses/cmu-11768/lectures/L02_SLUG.md -->
+<!-- source: courses/cmu-11768/lectures/02_agent_capabilities_1_tool_use.md -->
 
 # L02: Agent Capabilities 1: Tool Use
 
@@ -194,7 +194,7 @@ Production evaluation must also measure **Efficiency** (latency, calls, tokens, 
 
 ---
 
-<!-- source: courses/cmu-11768/lectures/L03_SLUG.md -->
+<!-- source: courses/cmu-11768/lectures/03_agent_capabilities_2_context_management_for_long_context_age.md -->
 
 # L03: Agent Capabilities 2: Context Management for Long-Context Agents
 
