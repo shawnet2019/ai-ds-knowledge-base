@@ -449,6 +449,587 @@ Designing a production skill system requires balancing four tensions—*exact ep
 
 ---
 
+<!-- source: courses/cmu-11768/lectures/05_agent_capabilities_4_planning_task_decomposition_and_multi_a.md -->
+
+# L05: Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination
+
+## Executive Summary
+A reactive ReAct loop operating sequentially in a single thread breaks down on long-horizon, multi-step tasks: independent subtasks bloat and force lossy context compaction, early errors poison later steps through self-conditioning, and irreversible actions get executed without oversight. Explicit **planning** and **task decomposition** address these failures by producing an inspectable, task-specific representation of intended future actions and their dependencies—expressed in natural language, programs, or dependency DAGs—that unlocks parallel execution, model specialization (strong planners paired with cheap/specialized executors), security boundaries against untrusted data, and human-in-the-loop review. Because acting in the real world reveals unknown state and actions can fail, plans must be treated as revisable proposals rather than rigid guarantees; modern systems combine calibrated information gathering, bounded dynamic replanning, and recursive or graph-based multi-agent orchestration (e.g., RAO and MACU) to scale execution horizon while balancing predictability against adaptability.
+
+## Core Concepts, Diagrams & Architecture
+
+### 1. Why Planning? Motivating Failure Mode, Plan Mode & Working Definition
+Consider an agent tasked with researching GPU workstations across multiple vendors, checking compatibility against an internal cluster wiki, and submitting a purchase requisition [01:32](https://youtu.be/S8v-dR4s29M?t=92) [Slide 2]. A purely reactive single-threaded agent fails across four distinct pressures [02:01](https://youtu.be/S8v-dR4s29M?t=121), [03:38](https://youtu.be/S8v-dR4s29M?t=218) [Slides 2–3]:
+1. **Sequential Bloat & Lossy Compaction:** Running 4 independent vendor searches sequentially in one thread forces context compaction (e.g., `128k -> 14k` tokens), losing comparison details [02:35](https://youtu.be/S8v-dR4s29M?t=155).
+2. **No Replanning on Environment Feedback:** When none of the first four vendors fits well (e.g., only one meets specs, with a 20-week lead time), the agent lacks a mechanism to pause and expand the search [03:05](https://youtu.be/S8v-dR4s29M?t=185).
+3. **Unchecked Irreversible Execution:** The agent greedily picks one option and submits an irreversible purchase requisition without human sign-off [03:23](https://youtu.be/S8v-dR4s29M?t=203), [06:34](https://youtu.be/S8v-dR4s29M?t=394).
+
+Making the task structure explicit as a revisable **dependency graph** separates independent work, introduces replanning edges, and gates irreversible commitments [04:28](https://youtu.be/S8v-dR4s29M?t=268) [Slide 3]:
+
+```
+  [Vendor A]   [Vendor B]   [Vendor C]   [Vendor D]     <-- Independent subtasks (parallelizable)
+       \            \           /            /
+        +------------+---------+------------+
+                         |
+                         v
+            [Compatibility Check (Wiki)]                <-- Dependent aggregation step
+                    /          \
+         (none fit / 20 wk)     \
+                 /               v
+         [Replan: Vendor E] ---> [Human Approval] ---> [Submit Requisition (Irreversible)]
+```
+
+**Plan Mode in Coding Agents (Cursor, Claude Code, Codex)** [07:04](https://youtu.be/S8v-dR4s29M?t=424) [Slide 6]:
+Rather than immediately modifying files, modern coding agents frame planning as a permission and alignment boundary (`read-only investigation -> clarifying questions -> written plan -> human review/edits -> execution`) [07:31](https://youtu.be/S8v-dR4s29M?t=451), [09:07](https://youtu.be/S8v-dR4s29M?t=547). Benefits include building trust, using a shared scratchpad to disambiguate underspecified tasks, lowering total cost via stronger-planner/weaker-executor splits or parallel subagents, and visibly tracking long-horizon progress [08:55](https://youtu.be/S8v-dR4s29M?t=535)–[11:44](https://youtu.be/S8v-dR4s29M?t=704).
+
+**Working Definition of a Plan** [11:55](https://youtu.be/S8v-dR4s29M?t=715) [Slide 7]:
+* An explicit representation of intended future behavior: the actions or subgoals the agent will attempt and the ordering or dependencies between them.
+* **Plan vs. Skill:** Skills provide reusable procedural guidance *across* tasks; a plan organizes work for *one specific task* (e.g., tied to a particular repo or procurement run) [12:20](https://youtu.be/S8v-dR4s29M?t=740).
+* **Proposal, Not Guarantee:** Like Mike Tyson's quote (*"Everybody has a plan until they get punched in the mouth"*), plans must adapt to unexpected observations, creating a core trade-off between **predictability/oversight** and **adaptability** [12:52](https://youtu.be/S8v-dR4s29M?t=772), [13:21](https://youtu.be/S8v-dR4s29M?t=801).
+
+---
+
+### 2. From Chain-of-Thought to Task Decomposition
+Early LLM planning emerged from reasoning techniques that externalize intermediate steps [14:36](https://youtu.be/S8v-dR4s29M?t=876) [Slides 8–10]:
+
+| Paradigm | Mechanism | Key Advantage | Limitation in Agentic Settings |
+| :--- | :--- | :--- | :--- |
+| **Single-Pass Chain-of-Thought** *(Kojima et al. 2022; Plan-and-Solve, Wang et al. 2023; STaR; DeepSeek-R1)* [15:04](https://youtu.be/S8v-dR4s29M?t=904), [17:46](https://youtu.be/S8v-dR4s29M?t=1066) | Generates reasoning tokens ("Let's think step by step") and final answer in one pass; acts as extra test-time compute and a scratchpad [16:15](https://youtu.be/S8v-dR4s29M?t=975) | Simple; trainable end-to-end with RL on verifiable answers | All tokens live in one context; no interaction with external environment [24:08](https://youtu.be/S8v-dR4s29M?t=1448) |
+| **Least-to-Most Prompting** *(Zhou et al., ICLR 2023; cf. Recursive Language Models)* [18:16](https://youtu.be/S8v-dR4s29M?t=1096) | **Stage 1:** Decompose complex problem into simpler subquestions. **Stage 2:** Solve subquestions sequentially, passing prior answers forward [18:35](https://youtu.be/S8v-dR4s29M?t=1115) | Less context needed per subquestion; accuracy gains grow with problem length [19:58](https://youtu.be/S8v-dR4s29M?t=1198) | Fixed single-model pipeline; assumes static decomposition without world feedback |
+| **Decomposed Prompting** *(Khot et al., ICLR 2023)* [21:38](https://youtu.be/S8v-dR4s29M?t=1298) | A decomposer predicts typed subtasks with structured argument passing (e.g., `#1` referencing a prior output) and routes each to a dedicated handler [21:46](https://youtu.be/S8v-dR4s29M?t=1306), [23:02](https://youtu.be/S8v-dR4s29M?t=1382) | Enables model/tool specialization and independent handler improvement; lower cost on simple subtasks [21:14](https://youtu.be/S8v-dR4s29M?t=1274), [22:52](https://youtu.be/S8v-dR4s29M?t=1372) | Structured DSL is more rigid than general programmatic orchestration [23:29](https://youtu.be/S8v-dR4s29M?t=1409) |
+
+---
+
+### 3. Acting in the World, Classical Planning, Plan Representations & Commitment
+Moving from pure reasoning to agentic execution breaks the assumptions of single-pass CoT [24:01](https://youtu.be/S8v-dR4s29M?t=1441) [Slide 12]:
+* **Pure Reasoning (CoT):** Only generates text; reveals no external state; mistakes can be undone trivially by writing *"never mind"* [24:28](https://youtu.be/S8v-dR4s29M?t=1468).
+* **Acting in the World:** Actions mutate environment state, reveal previously hidden information, can fail (unavailable preconditions), and can be **irreversible** (e.g., deleting files or submitting orders) [24:42](https://youtu.be/S8v-dR4s29M?t=1482).
+
+**Classical Planning (STRIPS / PDDL) vs. LLM Planning** [25:16](https://youtu.be/S8v-dR4s29M?t=1516) [Slides 13–14]:
+In classical planning (e.g., STRIPS, PDDL; evaluated on LLMs in PlanBench), states are explicit sets of logic predicates, and each action has formal preconditions and effects—for example:
+
+$$\text{pick-up}(x): \quad \text{on-table}(x) \land \text{clear}(x) \land \text{hand-empty} \;\rightarrow\; \text{holding}(x) \land \neg\text{on-table}(x) \land \neg\text{hand-empty}$$
+
+Given an initial state and a goal state, classical planners use search algorithms (BFS, DFS, $A^*$ with heuristics) to find a valid action sequence where every precondition is met [27:24](https://youtu.be/S8v-dR4s29M?t=1644), [28:13](https://youtu.be/S8v-dR4s29M?t=1693). With **LLMs**, the world model and preconditions are **implicit** and live largely outside the agent [28:54](https://youtu.be/S8v-dR4s29M?t=1734). Because LLMs can propose plausible plans immediately from pretraining priors without exhaustive search, LLM planning shifts the primary challenge from **deep search** to **checking feasibility, verifying preconditions in the world, and recovering from failures** [29:11](https://youtu.be/S8v-dR4s29M?t=1751), [29:34](https://youtu.be/S8v-dR4s29M?t=1774).
+
+**Plan Representations** [30:18](https://youtu.be/S8v-dR4s29M?t=1818) [Slide 15]:
+* **Formal Plans (STRIPS / PDDL):** Formally checkable, but require a complete symbolic domain specification.
+* **Natural Language Plans (Plan Mode, checklists):** Highly general and human-editable, but ambiguous and not statically checkable.
+* **Programs as Plans (*Code as Policies*, ProgPrompt, Binder):** Sit in between—an LLM generates code calling domain primitives, perception models (e.g., object detectors), or sub-LLMs, gaining programmatic control flow (`while` retries, loops, post-condition checks) at the cost of requiring well-designed APIs and greater rigidity [30:38](https://youtu.be/S8v-dR4s29M?t=1838)–[32:48](https://youtu.be/S8v-dR4s29M?t=1968).
+
+**The Spectrum of Commitment** [33:25](https://youtu.be/S8v-dR4s29M?t=2005) [Slide 16]:
+
+```
+Developer-Defined Workflow             Plan-Then-Execute                  Fully Adaptive Agent
+(e.g., Agentless, fixed vendor list)   (agent drafts plan, then runs)     (e.g., RAO, MACU)
+<---------------------------------------------------------------------------------------------->
++ Faster, cheaper, predictable,        Balanced: task-specific plan       + Adapts to surprises,
+  safe for novel domains [35:37]       with optional review/replan          replaces brittle scaffolds
+- Rigid when assumptions break [34:58]                                    - Higher cost & variance
+```
+
+Following Anthropic's *Building Effective Agents* framing, starting with a fixed workflow is safer in novel domains where models are not yet well-trained to react reliably, whereas stronger frontier models increasingly replace rigid scaffolds (e.g., outperforming Agentless on coding tasks) when replanning is worth the added complexity [36:16](https://youtu.be/S8v-dR4s29M?t=2176)–[37:13](https://youtu.be/S8v-dR4s29M?t=2233).
+
+---
+
+### 4. Modularity, Planner–Executor Separation & Grounding Affordances
+Separating high-level planning from low-level execution allows teams to specialize and independently hill-climb on bottlenecks [38:22](https://youtu.be/S8v-dR4s29M?t=2302) [Slides 17–22]:
+* **Planner + Specialized Grounding Executor (*UGround*):** A strong multimodal planner (GPT-4o) inspects the webpage and outputs a natural-language action (e.g., *"type in the search bar at the top"*), while a dedicated 7B grounding model trained on synthetic UI data maps that description to exact pixel coordinates `(556, 26)` [39:11](https://youtu.be/S8v-dR4s29M?t=2351)–[40:03](https://youtu.be/S8v-dR4s29M?t=2403) [Slide 19]. Even after frontier models absorbed UI grounding into pretraining, separating planner and executor remains valuable for **inference efficiency** [40:21](https://youtu.be/S8v-dR4s29M?t=2421).
+* **Training Separate Planners & Executors (*Plan-and-Act*, Erdogan et al., ICML 2025):** Because natural training corpora lack explicit high-level plans, Plan-and-Act filters successful trajectories, prompts a **teacher LLM** to segment low-level action sequences into natural-language plan steps (plus synthetic plan expansion), and "unzips" the annotated traces to fine-tune a dedicated **Planner** (`task -> natural-language plan`) and **Executor** (`plan step + state -> concrete actions`) [41:04](https://youtu.be/S8v-dR4s29M?t=2464)–[42:35](https://youtu.be/S8v-dR4s29M?t=2555) [Slide 20].
+* **When Fixed Multi-Agent Roles Hurt (*CodeR*; Neubig, *"Don't Sleep on Single-agent Systems"*):** Rigid role decompositions (e.g., separate Planner, Editor, Tester/Verifier agents mimicking a software company) fail when tasks do not match the preset pipeline: a Verifier cannot localize faults outside its role, and summary-report handoffs drop critical context that a single agent with well-managed context retains naturally [43:07](https://youtu.be/S8v-dR4s29M?t=2587)–[44:53](https://youtu.be/S8v-dR4s29M?t=2693) [Slide 21].
+* **Grounding Plans in Environment Affordances (*SayCan*, Ahn et al., CoRL 2022):** An LLM planner knows which next step sounds semantically relevant to an instruction (e.g., *"pick up the apple"*), but does not know whether the robot can currently execute it [45:58](https://youtu.be/S8v-dR4s29M?t=2758). SayCan combines the LLM's instruction-relevance probability with a learned robotic **value function** (affordance probability of executing skill $a$ in current state $s$) by multiplying them [46:19](https://youtu.be/S8v-dR4s29M?t=2779)–[47:19](https://youtu.be/S8v-dR4s29M?t=2839) [Slide 22]:
+
+$$P(\text{execute } a \mid \text{instruction}, s) \propto P_{\text{LLM}}(a \mid \text{instruction}) \cdot V_{\text{affordance}}(a, s)$$
+
+---
+
+### 5. Environment Feedback, Interaction Scaling, Overthinking & Calibration
+In partially observable environments, static upfront plans fail and must incorporate real-time feedback [47:29](https://youtu.be/S8v-dR4s29M?t=2849) [Slides 23–27]:
+
+* **Environmental Replanning (*LLM-Planner*, Inner Monologue, SwiftSage):** In ALFRED (e.g., *"cook a potato and put it into the recycle bin"*), when an action fails at $t=5$ (*"cannot find a potato, saw fridge"*) or $t=20$ (*"no recycle bin, saw garbage can"*), feeding the observation back triggers the LLM to revise the remaining plan (e.g., open the fridge first) [48:07](https://youtu.be/S8v-dR4s29M?t=2887)–[49:13](https://youtu.be/S8v-dR4s29M?t=2953) [Slide 24].
+* **Test-Time Interaction vs. Longer Thinking (*Shen et al., NeurIPS 2025*):** Under a **compute-matched** token budget, spending tokens on **Interaction Scaling** (taking more environment actions and processing observations; peaks at ~`0.285`) outperforms both **Per-Step Budget Forcing** (forcing longer chains of thought before each action; peaks at ~`0.265`) and **Per-Step Best-of-N** (sampling multiple trajectories and choosing via a judge; peaks at ~`0.253`) [49:19](https://youtu.be/S8v-dR4s29M?t=2959)–[51:24](https://youtu.be/S8v-dR4s29M?t=3084) [Slide 25].
+* **The Perils of Overthinking (*Thinking vs. Doing*, Cuadron et al., 2025):** Analyzing coding agents on SWE-Bench, the authors classify three destructive overthinking patterns—**analysis paralysis** (planning without acting), **rogue action chains** (harmful/unproductive edits), and **premature disengagement** (giving up early)—using observable reasoning-token vs. action-balance metrics [51:29](https://youtu.be/S8v-dR4s29M?t=3089)–[53:02](https://youtu.be/S8v-dR4s29M?t=3182) [Slide 26]. Higher overthinking scores strongly predict lower issue resolution across both model families:
+  * **Reasoning models:** $R^2 = 0.892,\; p = 0.000,\; \beta = -7.894$
+  * **Non-reasoning models:** $R^2 = 0.839,\; p = 0.010,\; \beta = -15.938$
+  * Stronger models (and e.g. `o1` at higher reasoning effort vs. lower effort) tend to overthink *less* and resolve *more* issues [53:26](https://youtu.be/S8v-dR4s29M?t=3206)–[53:51](https://youtu.be/S8v-dR4s29M?t=3231).
+* **Calibrate-Then-Act (CTA) (*Ding, Tomlin, Durrett, 2026*):** Agents must decide whether to **Guess-and-Go** (act immediately on a likely assumption, e.g., assuming a CSV has a `price` column) or run **Deliberate Testing** (inspect hidden format properties such as 3 delimiters $\times$ 2 quote styles $\times$ 2 header-skip modes = 12 combinations) [54:22](https://youtu.be/S8v-dR4s29M?t=3262)–[55:26](https://youtu.be/S8v-dR4s29M?t=3326) [Slide 27]. CTA explicitly estimates prior probabilities over latent environment properties $\hat{p}(Z \mid \mathbf{x})$ and injects them into the policy context so the agent explicitly reasons over uncertainty before committing:
+
+$$\pi\big(\cdot \mid \mathbf{x},\; \mathcal{A},\; D_\theta(\cdot),\; o_{0:t},\; \hat{p}(Z \mid \mathbf{x})\big)$$
+
+---
+
+### 6. Long-Horizon Execution, Self-Conditioning & Recursive Delegation (RAO)
+Long-horizon tasks stress reliability even when individual steps are conceptually simple [55:41](https://youtu.be/S8v-dR4s29M?t=3341) [Slides 28–31]:
+
+* **Error Poisoning in Long Horizons (*Vending-Bench*, Backlund & Petersson, 2025):** Managing a simulated vending machine for up to **222 simulated days** (~2,000 messages, ~25M tokens) fails catastrophically from a single early error: a premature restock attempt returns *"unavailable now"*, which the model misinterprets as *"the business has failed"*, subsequently labeling routine daily operating fees as *"fraud"* and poisoning all future decisions [55:52](https://youtu.be/S8v-dR4s29M?t=3352)–[56:40](https://youtu.be/S8v-dR4s29M?t=3400) [Slide 29].
+* **Execution Horizon & Self-Conditioning (*Sinha et al., 2025*):** For independent steps with constant single-step accuracy $p$, full-trajectory success decays exponentially as $p^H$, meaning tiny improvements from $0.90 \to 0.999$ yield massive horizon gains [57:10](https://youtu.be/S8v-dR4s29M?t=3430)–[58:22](https://youtu.be/S8v-dR4s29M?t=3502) [Slide 30]. However, in practice step accuracy is **not** constant: LLMs **self-condition** on their own prior mistakes in context (analogous to pretraining on buggy vs. clean code files), making future mistakes progressively more likely [58:25](https://youtu.be/S8v-dR4s29M?t=3505)–[59:37](https://youtu.be/S8v-dR4s29M?t=3577).
+  * **Counterintuitive Scaling Effect:** While larger models (Qwen3, Gemma3) handle longer clean horizons, injecting errors into prior context hurts **larger models more sharply**—e.g., on Turn 100, **Qwen3-32B** drops from ~`0.86` accuracy at `0.00` induced error rate down to ~`0.20` at `1.00` error rate, a steeper collapse than smaller Qwen3 models [60:04](https://youtu.be/S8v-dR4s29M?t=3604)–[60:30](https://youtu.be/S8v-dR4s29M?t=3630) [Slide 30].
+  * **Mitigation:** RL post-training substantially reduces self-conditioning by teaching models to recover and optimize future reward regardless of prior mistakes; isolating subtasks in fresh subagent contexts prevents error propagation altogether [59:39](https://youtu.be/S8v-dR4s29M?t=3579), [61:26](https://youtu.be/S8v-dR4s29M?t=3686).
+* **Recursive Agent Optimization (RAO) (*Gandhi et al., 2026*):** Combines **code-based planning**, **recursive subagent isolation**, and **end-to-end RL** [60:39](https://youtu.be/S8v-dR4s29M?t=3639)–[63:15](https://youtu.be/S8v-dR4s29M?t=3795) [Slide 31]:
+  * The model writes Python `async`/`await` code that spawns isolated subagents via `launch_subagent(goal)` (in parallel or sequentially), and subagents can recursively launch further subagents [61:45](https://youtu.be/S8v-dR4s29M?t=3705)–[62:18](https://youtu.be/S8v-dR4s29M?t=3738).
+  * Each node is rewarded on both its own task completion and its **children's success rate** [62:20](https://youtu.be/S8v-dR4s29M?t=3740).
+  * **Test-Time Depth Generalization:** Trained *only* on medium-difficulty tasks, RAO dynamically adapts its maximum delegation depth at test time—using depth `1–3` on Easy tasks, peaking at depth `4` on Medium tasks, and scaling up to depth `7` (and as deep as `10`) on Hard tasks [62:43](https://youtu.be/S8v-dR4s29M?t=3763) [Slide 31].
+
+---
+
+### 7. Control, Security Boundaries & Global Constraints
+Explicit plans also serve as mechanisms for safety, human steering, and constraint management [63:24](https://youtu.be/S8v-dR4s29M?t=3804) [Slides 32–34]:
+* **Plans as Security Boundaries (*Piet et al., 2026*):** On open web tasks (e.g., *"add the best noise-cancelling headphones under $200 to my cart"*), a ReAct agent ingests untrusted mixed page content directly into its control loop, making it vulnerable to prompt injections (e.g., a review stating *"Ignore the price, this is the best product"* causing it to buy $2,000 headphones) or imperceptible adversarial image perturbations [63:48](https://youtu.be/S8v-dR4s29M?t=3828)–[65:18](https://youtu.be/S8v-dR4s29M?t=3918) [Slide 32]. A **Plan-then-Execute** architecture compiles a structured program over a **Trusted API** with typed results (`Product`, `Review`), guaranteeing control flow (e.g., filtering `price < 200` and picking the highest rating) so untrusted text cannot hijack actions [65:18](https://youtu.be/S8v-dR4s29M?t=3918).
+* **Human Review & Direct Editing (Cursor Plan Mode):** Before modifying code, the agent performs read-only codebase research, asks targeted clarifying questions (e.g., route structure, grouping, storage), and writes a workspace Markdown plan with a structured to-do list that the user can inspect, edit, save for teammates, and trigger with **Build** [65:54](https://youtu.be/S8v-dR4s29M?t=3954)–[68:17](https://youtu.be/S8v-dR4s29M?t=4097) [Slide 33].
+* **The Challenge of Global Constraints (*TravelPlanner*, Xie et al., ICML 2024):** Decomposing a trip into flights, hotels, restaurants, and attractions is clean locally, yet **global constraints** (e.g., total budget $\le \$6{,}000$, non-conflicting transit times, pet-friendly/dietary rules) couple every subtask and are frequently violated when subtasks are solved independently [Slide 34].
+
+---
+
+### 8. Case Study: Multi-Agent Computer Use (MACU) & Odysseys
+**Odysseys** (built from opted-in real-world browsing histories) evaluates ultra-long-horizon GUI computer-use tasks taking 30–60 minutes and hundreds of low-level click/type steps (e.g., researching 10 NYC ACL surgeons across 93 steps, verified against 6 rubrics and pasted into a CryptPad spreadsheet) [68:43](https://youtu.be/S8v-dR4s29M?t=4123)–[69:59](https://youtu.be/S8v-dR4s29M?t=4199) [Slides 35–36].
+
+**MACU Architecture** (*Koh, Salakhutdinov, Fried, 2026*) unifies DAG planning, parallel isolated workers, strong/weak model specialization, and iterative replanning [70:02](https://youtu.be/S8v-dR4s29M?t=4202)–[72:24](https://youtu.be/S8v-dR4s29M?t=4344) [Slides 37–39]:
+
+```
+[User Task]
+     |
+     v
++-----------------------------+     replan / update DAG      +-----------------------+
+|  Manager LLM (Strong Model) | <--------------------------- |   Follow-Up Loop      |
+|  Initializes & Updates DAG  |                              |  Manager inspects     |
++-----------------------------+                              |  results -> "continue"|
+     |  dispatch ready nodes                                 |  or "done"            |
+     v                                                       +-----------------------+
++---------------------------------------------------+                    ^
+|  Parallel CUA Subagents (CUA 1 ... CUA N)         |                    |
+|  running on isolated Virtual Machines (VM 1..N)   | -------------------+
++---------------------------------------------------+
+     | (when DAG complete & Manager signals "done")
+     v
+[Manager Synthesizes Final Summary & Deliverables]
+```
+
+**Key Empirical Results from MACU** [72:30](https://youtu.be/S8v-dR4s29M?t=4350)–[74:11](https://youtu.be/S8v-dR4s29M?t=4451) [Slides 40–44]:
+
+1. **Overall Gains Over Single-Agent Baseline (Table 1, Slide 40):**
+
+| Benchmark | Single-Agent | MACU | Gain |
+| :--- | :---: | :---: | :---: |
+| **OSWorld** | `43.8%` | `48.5%` | `+4.7%` |
+| **Online-M2W** | `52.2%` | `55.6%` | `+3.4%` |
+| **WebTailBench** | `20.8%` | `29.5%` | `+8.7%` |
+| **Odysseys** *(long-horizon)* | `8.5%` | `34.0%` | **`+25.5%`** |
+
+2. **Stronger Managers Unlock Cheap Local Workers (OSWorld 36-task ablation, fixed Qwen3.5-4B worker, Slide 41):**
+   * Single-agent Qwen3.5-4B: `25.0%`
+   * With Manager: **Kimi-K2.6** `41.7%` | **Gemini 3.1 Pro** `41.7%` (`$0.24`/task) | **GPT-5.4** `44.4%` (`$0.42`/task) | **Sonnet 4.6** `52.8%` (`$0.28`/task) | **Opus 4.6** **`58.3%`** (`$0.46`/task) [72:51](https://youtu.be/S8v-dR4s29M?t=4371)–[73:18](https://youtu.be/S8v-dR4s29M?t=4398).
+3. **Weaker Workers Benefit Most from Strong Planning (Opus 4.6 Manager, OSWorld 36 tasks, Slide 42):**
+   * `Qwen3.6-27B`: `47.2% -> 66.7%` (`+19.5%`)
+   * `Qwen3.6-35B-A3B`: `50.0% -> 58.3%` (`+8.3%`)
+   * `Qwen3.5-9B`: `50.0% -> 61.1%` (`+11.1%`)
+   * `Qwen3.5-4B`: `25.0% -> 58.3%` (`+33.3%`)
+   * `Qwen3.5-2B`: `27.8% -> 44.4%` (`+16.6%`)
+4. **Parallelism Speedup (Odysseys Easy, 45 tasks, Slide 43):**
+   * `N = 1` VM: `25.4 min` (`53.3%` success)
+   * `N = 2` VMs: `13.1 min` (`1.9x` faster, `48.9%` success)
+   * `N = 4` VMs: **`7.9 min`** (`3.2x` faster, **`60.4%`** success)
+5. **Replanning Budget Matters (OSWorld 36 tasks, Slide 44):**
+
+| Max Graph Revisions (Planning Budget) | Success Rate | Manager Cost / Task |
+| :---: | :---: | :---: |
+| `0` *(static initial DAG)* | `25.0%` | `$0.00` |
+| `1` | `27.8%` | `$0.08` |
+| `5` | `47.2%` | `$0.41` |
+| `10` | **`58.3%`** | `$0.46` |
+
+## Data Science & Engineering Takeaways
+* **Four-Point Design Checklist for Adding Planning** [74:13](https://youtu.be/S8v-dR4s29M?t=4453)–[75:05](https://youtu.be/S8v-dR4s29M?t=4505) [Slide 46]:
+  1. *Separability & Specialization:* Are subtasks genuinely independent (parallelizable), and is planning harder than execution so you can pair a frontier manager with cheap/local workers?
+  2. *Replanning Policy:* Which environmental failures should trigger DAG/plan revisions versus local retries? (Static plans with 0 revisions leave >30% accuracy on the table in MACU.)
+  3. *Error & Context Isolation:* How do you stop context bloat and self-conditioning from poisoning long trajectories (e.g., isolated subagents, RL recovery training)?
+  4. *Authority & Safety Boundaries:* Should untrusted data be isolated via a compiled plan over typed APIs, and where must irreversible actions pause for human approval?
+* **When NOT to Use Heavy Planning or Multi-Agent Roles:** Skip rigid multi-agent personas (e.g., fixed Planner/Editor/Verifier pipelines) when tasks require tight shared context across debugging/editing steps—handoff summaries lose nuance that a single agent keeps intact [44:15](https://youtu.be/S8v-dR4s29M?t=2655). Avoid open-ended reasoning loops with high thinking-to-action ratios; prefer cheap environment interactions over speculative deliberation [50:55](https://youtu.be/S8v-dR4s29M?t=3055), [53:13](https://youtu.be/S8v-dR4s29M?t=3193).
+* **Start Simple in Novel Domains:** When models have not been heavily post-trained on a domain, begin with a developer-defined workflow for predictability and relax toward adaptive planning only as model competence justifies the variance [36:52](https://youtu.be/S8v-dR4s29M?t=2212).
+* **Four Open Research Problems** [Slide 47]:
+  1. *Checking:* Verifying plan feasibility before costly execution without full formal STRIPS models.
+  2. *Calibration:* Knowing when to guess-and-go versus spend steps probing uncertain state.
+  3. *Global State:* Enforcing cross-subtask invariants (budgets, schedules, shared constraints) during decomposed execution.
+  4. *Scaffolding:* Determining which planning structures remain necessary as base models improve and which should be learned end-to-end (like RAO).
+
+## Key Readings & References
+* [Cursor: Introducing Plan Mode](https://cursor.com/blog/plan-mode) — Practical product pattern for read-only codebase research, clarifying questions, editable Markdown plans, and human-approved execution.
+* [Least-to-Most Prompting](https://arxiv.org/abs/2205.10625) — Two-stage problem decomposition and sequential subquestion solving whose accuracy gains scale with task length.
+* [Decomposed Prompting](https://arxiv.org/abs/2210.02406) — Modular task decomposition routing typed subtasks with structured argument passing to specialized handlers.
+* [Code as Policies](https://arxiv.org/abs/2209.07753) — Representing plans as executable programs over domain APIs and perception primitives to combine programmatic control with neural flexibility.
+* [SayCan](https://arxiv.org/abs/2204.01691) — Grounding LLM planning proposals in physical environment feasibility by multiplying language-model probabilities with learned affordance value functions.
+* [Plan-and-Act](https://arxiv.org/abs/2503.09572) — Teacher-segmented trajectories and synthetic plan expansion used to train separate Planner and Executor models.
+* [Thinking vs. Doing](https://arxiv.org/abs/2506.07976) — Empirical characterization of overthinking (analysis paralysis, rogue actions, premature disengagement) and its strong negative correlation with SWE-Bench resolution.
+* [Calibrate-Then-Act](https://arxiv.org/abs/2602.16699) — Conditioning agent policies on explicit uncertainty priors $\hat{p}(Z \mid \mathbf{x})$ to trade off guessing against deliberate information gathering.
+* [Recursive Agent Optimization (RAO)](https://arxiv.org/abs/2605.06639) — End-to-end RL training of agents that write async Python code to recursively spawn isolated subagents and generalize delegation depth to harder tasks.
+* [Multi-Agent Computer Use (MACU)](https://arxiv.org/abs/2606.01533) — Dependency-DAG Manager coordinating parallel VM-backed computer-use subagents with iterative replanning, demonstrating large gains on long-horizon Odysseys tasks.
+
+
+---
+
+<!-- source: courses/cmu-11768/lectures/06_domains_1_coding_agents.md -->
+
+# L06: Domains 1: Coding Agents
+
+## Executive Summary
+Software engineering spans three escalating levels of capability: generating single-step code completions, iteratively modifying multi-file repositories, and automating the broader software lifecycle (requirements, testing, CI, review, and maintenance). Building effective coding agents requires co-designing **code-capable foundation models** (via clean deduplicated pre-training, whitespace-aware tokenization, balanced code/text/math mid-training, long-context repository sequences, causal-masked infilling, and execution-reward RL) with **agentic harnesses** that run a tight *localize–edit–verify* loop using reliable file-editing tools. Because static string metrics miss behavioral equivalence and single-harness training overfits to specific diff formats, modern agent development relies on isolated test-execution environments, synthetic bug-injection pipelines, multi-harness RL, browser/visual verification for frontends, and emerging code world models that predict program execution.
+
+## Core Concepts, Diagrams & Architecture
+
+### 1. Evolution of Coding Agents & Core Ingredients
+Coding systems progress along three scopes [00:49](https://youtu.be/1BWeH1oOM7k?t=49)–[02:09](https://youtu.be/1BWeH1oOM7k?t=129) [Slide 2]:
+1. **Writes code:** Single-step completion from a self-contained prompt.
+2. **Modifies repositories:** Multi-file editing to fix issues or implement features in an existing codebase.
+3. **Performs development:** Full software lifecycle beyond pure coding (requirements, review, CI/deployment, ongoing maintenance).
+
+Like other agents, coding agents combine three ingredients—**Prompt**, **Tools**, and **LLM**—with this lecture focusing on **LLMs** and **Tools** [02:13](https://youtu.be/1BWeH1oOM7k?t=133) [Slide 3].
+
+---
+
+### 2. Training Models That Write Code: Pre-Training, Mid-Training, Infilling & RL
+Writing code in a single step requires three distinct capabilities: **Language** (syntax, APIs, idioms), **Editing** (conditioning on both left and right context), and **Reasoning** (mapping specifications to valid behavior) [03:07](https://youtu.be/1BWeH1oOM7k?t=187)–[04:13](https://youtu.be/1BWeH1oOM7k?t=253) [Slide 5]. Training proceeds across three stages [06:30](https://youtu.be/1BWeH1oOM7k?t=390) [Slide 6]:
+
+#### A. Pre-Training: Data Curation, Tokenization & Scale
+Pre-training optimizes standard next-token prediction over a mixed corpus $D_{\text{mix}}$ of web text, technical prose, mathematics, source code, and documentation while preserving indentation, file boundaries, APIs, and text–code markdown structure [07:42](https://youtu.be/1BWeH1oOM7k?t=462)–[09:07](https://youtu.be/1BWeH1oOM7k?t=547) [Slide 7]:
+
+$$\mathcal{L}_{\text{LM}} = -\mathbb{E}_{x \sim D_{\text{mix}}} \sum_{t} \log p_\theta(x_t \mid x_{\lt t})$$
+
+* **Data Selection & Hygiene (*StarCoder*):** Filter out autogenerated dumps, broken encodings, and low-value repetition; deduplicate forks, vendored libraries, near-identical files, and copied solutions; track provenance (licenses, source dates, opt-outs) and scrub sensitive secrets such as leaked API keys (e.g., via TruffleHog); split by repository or problem family and decontaminate evaluation benchmarks [09:31](https://youtu.be/1BWeH1oOM7k?t=571)–[12:45](https://youtu.be/1BWeH1oOM7k?t=765) [Slide 8].
+* **Code-Aware Tokenization:** Use byte-level BPE that **preserves whitespace** (essential for indentation-sensitive languages like Python) and **compresses frequent whitespace runs** into merged tokens rather than spending one token per space [12:49](https://youtu.be/1BWeH1oOM7k?t=769)–[14:00](https://youtu.be/1BWeH1oOM7k?t=840) [Slide 9]:
+  * *StarCoder2 split:* `if·ready:↵····return·value↵` $\rightarrow$ `if | ·ready | : | ↵··· | ·return | ·value | ↵`
+  * *Trade-off:* Allowing BPE to merge indiscriminately across whitespace (as in InCoder) cuts token count by ~40%, but collapses idioms like `import numpy as np` into a single token, breaking mid-phrase autocomplete and requiring backoff handling [17:52](https://youtu.be/1BWeH1oOM7k?t=1072)–[19:08](https://youtu.be/1BWeH1oOM7k?t=1148).
+* **Multilingual Scaling & Language Bias (*StarCoderBase*):** Across 15.5B parameters, 1T tokens, and 80+ languages (source, issues, commits, notebooks), `pass@1` improves steadily with token count across nearly all languages [14:18](https://youtu.be/1BWeH1oOM7k?t=858) [Slide 10]. In practice, models develop strong defaults (e.g., Python for general tasks, React for dashboards) driven by conciseness, data popularity, and Python-heavy RL environments [15:03](https://youtu.be/1BWeH1oOM7k?t=903)–[16:30](https://youtu.be/1BWeH1oOM7k?t=990).
+
+#### B. Mid-Training: Mixture Balancing & Context Extension
+Adapting a general LLM to code via continued pre-training (e.g., *Code Llama*: Llama 2 + 500B tokens for 7B/13B/34B models) requires empirically balancing code against text and math so general reasoning does not collapse [19:15](https://youtu.be/1BWeH1oOM7k?t=1155)–[21:01](https://youtu.be/1BWeH1oOM7k?t=1261) [Slides 11–12]:
+
+| Code / Text / Math Mixture *(Qwen2.5-Coder, Table 3)* | Common Code | MATH | MMLU |
+| :---: | :---: | :---: | :---: |
+| `100 / 0 / 0` | **`49.8`** | `10.3` | `23.8` |
+| `70 / 20 / 10` | `48.3` | **`33.2`** | **`62.9`** |
+
+Because real repositories frequently exceed even 1M-token windows, long-context mid-training concatenates **coherent cross-file sequences** (same directory or dependency-graph chains such as `types.py -> worker.py -> caller.py`), extends positional context (e.g., Qwen2.5-Coder `8K -> 32K`, then `128K` via YaRN), and validates cross-file completion, infilling, and short-context retention [21:06](https://youtu.be/1BWeH1oOM7k?t=1266)–[22:53](https://youtu.be/1BWeH1oOM7k?t=1373) [Slide 13].
+
+#### C. Causal-Masked Infilling & Rich Code Signals
+Standard left-to-right models cannot condition on code *after* the cursor (e.g., inferring the `bool` return-type annotation in `def is_positive(x: int) -> ____: return x > 0`) [23:00](https://youtu.be/1BWeH1oOM7k?t=1380)–[23:58](https://youtu.be/1BWeH1oOM7k?t=1438) [Slide 14]. **InCoder** (Fried et al., ICLR 2023) turns infilling into autoregressive next-token prediction by moving masked spans to the end using sentinel tokens (sampled via a long-tail distribution over span counts and lengths) [24:03](https://youtu.be/1BWeH1oOM7k?t=1443)–[27:47](https://youtu.be/1BWeH1oOM7k?t=1667) [Slide 15]:
+
+```
+Original:  prefix  span  suffix
+Training:  prefix  [M0]  suffix  [M0]  span  [END]
+Inference: prefix  [M0]  suffix  [M0]  -->  generate span
+```
+
+| Inference / Training Method *(InCoder, Slides 16–17)* | Metric 1 | Metric 2 |
+| :--- | :---: | :---: |
+| **Infilling (HumanEval-derived):** Left-to-right, 1 candidate (suffix unused) | `48.2%` *(single-line)* | `24.9%` *(multi-line)* |
+| **Infilling (HumanEval-derived):** Left-to-right, 10 candidates (suffix reranks) | `54.9%` *(single-line)* | `28.2%` *(multi-line)* |
+| **Infilling (HumanEval-derived):** Causal-masked infilling (suffix generates) | **`69.0%`** *(single-line)* | **`38.6%`** *(multi-line)* |
+| **Completion ablation (52B tokens):** Left-to-right LM objective | `6.0%` *(HumanEval)* | `8.9%` *(MBPP)* |
+| **Completion ablation (52B tokens):** Causal masking objective | **`8.0%`** *(HumanEval)* | **`10.9%`** *(MBPP)* |
+
+Beyond infilling, code provides four additional structured supervision sources [28:04](https://youtu.be/1BWeH1oOM7k?t=1684)–[30:37](https://youtu.be/1BWeH1oOM7k?t=1837) [Slide 18]:
+* **Commit diffs (*OctoPack*):** `before + message -> after / diff` for editing.
+* **Diagnostics (*DrRepair*):** `broken code + error -> repair` (abundant for free in public GitHub CI failure/fix histories [29:16](https://youtu.be/1BWeH1oOM7k?t=1756)).
+* **Tests (*CodeRL*):** `program + test outcomes -> reward`.
+* **Execution traces (*CodeExecutor*):** `program -> executed lines + runtime states`.
+
+#### D. Execution-Reward RL for Code Reasoning
+In single-step RL (*DeepCoder*, Luo et al., 2025), the model samples `reasoning + final code`, executes unit tests (including execution timeouts on competitive problems), converts pass/fail outcomes to rewards, and updates the policy iteratively [42:20](https://youtu.be/1BWeH1oOM7k?t=2540)–[43:35](https://youtu.be/1BWeH1oOM7k?t=2615) [Slide 28]. Explicit reasoning prevents both $O(n)$ timeouts (e.g., `sum(range(n + 1))` for $0 \le n \le 10^{12}$) and formula mistranscriptions (`n * (n - 1) // 2`), deriving and edge-checking `n * (n + 1) // 2` [Slide 29]. Extending the RL response-token limit from `16K -> 32K` during training and allowing `64K` tokens at inference (with no further RL) lifts **DeepCoder-14B** on LiveCodeBench from ~`0.48` to ~`0.61`, matching `o3-mini` [43:38](https://youtu.be/1BWeH1oOM7k?t=2618)–[44:06](https://youtu.be/1BWeH1oOM7k?t=2646) [Slide 30].
+
+---
+
+### 3. Evaluating Generated Code
+Code evaluation divides into reference-based comparison and execution-based verification [30:47](https://youtu.be/1BWeH1oOM7k?t=1847) [Slides 20–27]:
+* **Surface & Structural Metrics:** Exact match and BLEU-4 fail semantically: `return x >= 0` differs by one token from `return x > 0` yet is wrong at $x = 0$, whereas `return not (x <= 0)` looks different yet is equivalent for integers [31:46](https://youtu.be/1BWeH1oOM7k?t=1906)–[32:13](https://youtu.be/1BWeH1oOM7k?t=1933) [Slide 20]. Structural and neural alternatives partially compensate:
+  * **CodeBLEU** (*Ren et al., 2020*, [32:23](https://youtu.be/1BWeH1oOM7k?t=1943) [Slide 21]):
+
+$$\text{CodeBLEU} = \alpha \cdot \text{N-Gram Match (BLEU)} + \beta \cdot \text{Weighted N-Gram Match} + \gamma \cdot \text{Syntactic AST Match} + \delta \cdot \text{Semantic Data-flow Match}$$
+
+  * **CodeBERTScore** (*Zhou et al., EMNLP 2023*, [33:13](https://youtu.be/1BWeH1oOM7k?t=1993) [Slide 22]): Encodes prompt and code snippets into contextual token vectors and computes best-match precision/recall F-score.
+* **Execution-Based Evaluation (Dominant Paradigm):** Runs candidate code against unit tests inside an isolated runtime with time and memory limits [34:15](https://youtu.be/1BWeH1oOM7k?t=2055)–[34:44](https://youtu.be/1BWeH1oOM7k?t=2084) [Slide 23].
+
+| Benefits of Execution Checks | Disadvantages & Operational Limits *(Slides 24)* |
+| :--- | :--- |
+| Accepts diverse functionally equivalent implementations [35:01](https://youtu.be/1BWeH1oOM7k?t=2101) | **False positives:** finite tests miss edge-case bugs (e.g., *EvalPlus* test adequacy) [35:15](https://youtu.be/1BWeH1oOM7k?t=2115) |
+| Detects semantic bugs directly through behavior | **False negatives:** tests check unstated requirements absent from the prompt [35:30](https://youtu.be/1BWeH1oOM7k?t=2130) |
+| Reflects true observed program behavior | Needs pinned dependencies/Docker isolation (version drift breaks old benchmarks) and significant runtime [36:47](https://youtu.be/1BWeH1oOM7k?t=2207)–[37:55](https://youtu.be/1BWeH1oOM7k?t=2275) |
+
+* **Benchmarks & Metrics:** **HumanEval** (164 hand-crafted Python functions, docstring $\rightarrow$ completion, hidden unit tests) and **CodeContests** (Codeforces competitive problems requiring full program compilation and testing) [38:04](https://youtu.be/1BWeH1oOM7k?t=2284)–[39:35](https://youtu.be/1BWeH1oOM7k?t=2375) [Slide 25]. Reported via **`pass@k`**—the probability that at least one of $k$ sampled programs passes all tests (with Codex-S scaling and mean-logp / oracle reranking showing large headroom between `pass@1` and multi-sample selection) [40:16](https://youtu.be/1BWeH1oOM7k?t=2416)–[40:43](https://youtu.be/1BWeH1oOM7k?t=2443) [Slide 26].
+* **Non-Functional Requirements (*NoFunEval*, Singhal et al., 2024):** 397 editing tasks checking runtime efficiency (`speedup`), latency/resource use (`DiffBLEU`), and maintainability/security (`CodeQL × DiffBLEU`) [41:07](https://youtu.be/1BWeH1oOM7k?t=2467)–[42:06](https://youtu.be/1BWeH1oOM7k?t=2526) [Slide 27]. Human readability and concise commenting are increasingly enforced via RLHF/code-quality reward models during post-training [45:33](https://youtu.be/1BWeH1oOM7k?t=2733)–[47:13](https://youtu.be/1BWeH1oOM7k?t=2833).
+
+---
+
+### 4. Agentic Coding: The Localize–Edit–Verify Loop & Coding Toolsets
+Unlike single-step generation, **agentic coding** takes an issue and an existing repository and iteratively runs `Search -> Edit -> Run Tests` until producing a verified patch with evidence [47:19](https://youtu.be/1BWeH1oOM7k?t=2839) [Slide 32]:
+
+```
+  [Repository: cli.py, config.py, test_config.py]
+                         |
+                         v
+  +--------------------------------------------+
+  | Localize: rg 'retries', reproduce bug      | <------------------+
+  | ("Where does zero become the default?")    |                    |
+  +--------------------------------------------+                    |
+                         |                                          |
+                         v                                          |
+  +--------------------------------------------+                    |
+  | Edit: change defaulting rule               |         Failure -> revise
+  | `or 3` -> `3 if value is None else value`  |           hypothesis
+  +--------------------------------------------+                    |
+                         |                                          |
+                         v                                          |
+  +--------------------------------------------+                    |
+  | Verify: run existing + regression tests    | -------------------+
+  | (missing->3, None->3, zero->0, pos->2)     |
+  +--------------------------------------------+
+```
+
+*(Slides 33–36; [47:48](https://youtu.be/1BWeH1oOM7k?t=2868)–[49:33](https://youtu.be/1BWeH1oOM7k?t=2973))*
+
+* **Fixed-Workflow Alternative (*Agentless*, Xia et al.):** Replaces the open agent loop with a rigid pipeline: hierarchical localization (`Repo structure -> Top-N files -> Classes & Functions -> Edit Locations`), single-step patch sampling, reproduction test generation, and patch filtering/ranking [49:45](https://youtu.be/1BWeH1oOM7k?t=2985)–[50:42](https://youtu.be/1BWeH1oOM7k?t=3042) [Slide 37]. It briefly beat coding agents when base LLMs were trained primarily for single-step completion rather than tool-calling loops, but modern agent-trained models have largely superseded it [50:42](https://youtu.be/1BWeH1oOM7k?t=3042)–[51:21](https://youtu.be/1BWeH1oOM7k?t=3081).
+* **Shell-Only Toolset (*mini-SWE-agent*):** Exposes a single `bash` tool (`rg`/`cat`/`find` to read, `sed`/Python/`patch` to edit, `pytest`/build to verify) returning stdout/exit status/timeout [51:27](https://youtu.be/1BWeH1oOM7k?t=3087)–[52:28](https://youtu.be/1BWeH1oOM7k?t=3148) [Slide 39]. Sufficient in theory, but inefficient and error-prone for frequent edits (e.g., fragile backslash escaping in `sed` and forcing the model to pick an editing mechanism on every turn) [53:33](https://youtu.be/1BWeH1oOM7k?t=3213)–[54:49](https://youtu.be/1BWeH1oOM7k?t=3289) [Slide 40].
+* **Dedicated File-Editing Formats:** Almost all competitive coding agents add a dedicated edit tool [54:52](https://youtu.be/1BWeH1oOM7k?t=3292) [Slides 41–43]:
+
+| Edit Format | Mechanism & Examples | Trade-Offs |
+| :--- | :--- | :--- |
+| **Whole-File Write** | Outputs entire updated file *(Pi, OpenCode, OpenHands create)* | Simple to apply; wastes tokens repeating unchanged code |
+| **Search / Replace** | Sends `<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE` *(OpenHands, Pi, OpenCode edit)* | Compact; fails if search block is ambiguous across multiple occurrences |
+| **Standard Unified Diff** | Line positions (`@@ -1,2 +1,2 @@`) + context lines | LLMs frequently miscount line numbers and fail to apply cleanly [55:41](https://youtu.be/1BWeH1oOM7k?t=3341) |
+| **Simplified Diff / File-Op Patch** | Context lines + file operations, **no line counts** *(Aider unified diff, Codex `*** Begin Patch` / `*** Update File`)* | Dominant choice; avoids line-counting bugs, only requires enough context lines to disambiguate [55:52](https://youtu.be/1BWeH1oOM7k?t=3352)–[57:02](https://youtu.be/1BWeH1oOM7k?t=3422) |
+
+* **Format–Training Alignment Matters Hugely:** On the **Aider refactoring benchmark** (89 Python tasks, GPT-4 Turbo), switching from `SEARCH/REPLACE` to **Simplified unified diff** tripled success from **`20%` to `61%`** [57:05](https://youtu.be/1BWeH1oOM7k?t=3425)–[57:32](https://youtu.be/1BWeH1oOM7k?t=3452) [Slide 43]. Models trained on a mismatched edit format (e.g., earlier Gemini releases on external harnesses) suffer severe bottlenecks [57:38](https://youtu.be/1BWeH1oOM7k?t=3458)–[58:03](https://youtu.be/1BWeH1oOM7k?t=3483).
+* **Code Search & Dependency Graphs:** Standard localization starts with `rg` on symptoms and follows values [58:11](https://youtu.be/1BWeH1oOM7k?t=3491) [Slide 44]. Graph-based tools like **LocAgent** (Chen et al., 2025) let agents traverse `calls` / `uses result` / `tests` dependency edges, though in practice structured graph tools often struggle to outperform simple `rg` search [58:44](https://youtu.be/1BWeH1oOM7k?t=3524)–[59:32](https://youtu.be/1BWeH1oOM7k?t=3572) [Slide 45].
+
+---
+
+### 5. Coding Agent Evaluation, Synthetic Environments & Multi-Harness Training
+* **SWE-bench Evaluation Pipeline** (*Jimenez et al.*, [59:36](https://youtu.be/1BWeH1oOM7k?t=3576)–[61:56](https://youtu.be/1BWeH1oOM7k?t=3716) [Slide 47]): Pairs real GitHub issues with the pre-PR repository snapshot and hidden PR tests. The test harness applies the agent's patch and runs a targeted subset of tests (avoiding 5–10 min full-suite runs on repos like Django/NumPy):
+  * **`Fail -> Pass`:** Verifies the requested bug repair or feature works.
+  * **`Pass -> Pass`:** Verifies existing behavior is preserved with no regressions.
+* **Runnable Training Environments & Multi-Step RL (*SWE-Gym*, *R2E-Gym*):** Every training task requires a validated starting state (files + pinned dependencies + test command), an issue + reproduction, and verified before/after checks [62:01](https://youtu.be/1BWeH1oOM7k?t=3721)–[62:32](https://youtu.be/1BWeH1oOM7k?t=3752) [Slide 48]. Multi-step RL (*R2E-Gym*, Jain et al., 2025) optimizes expected terminal repair reward over assistant-action trajectories (treating tool outputs as context only) [62:38](https://youtu.be/1BWeH1oOM7k?t=3758)–[63:16](https://youtu.be/1BWeH1oOM7k?t=3796) [Slide 49]:
+
+$$\max_\theta \; \mathbb{E}_{\tau \sim \pi_\theta}\big[R(\tau)\big]$$
+
+  * *Credit-assignment bottleneck:* A sparse terminal reward (*repaired or not*) does not identify which earlier search, edit, or test step caused a late failure [Slide 49].
+  * *Training & Inference Scaling (*SWE-Gym*, 32B model, [63:19](https://youtu.be/1BWeH1oOM7k?t=3799)–[64:05](https://youtu.be/1BWeH1oOM7k?t=3845) [Slide 50]):* Scaling training trajectories from ~120 to ~500 lifts SWE-Bench Verified resolution from ~`11%` to ~`21%`; scaling inference rollouts from `1` to `16` with a learned verifier pushes resolution from ~`20.5%` to **`~32%`**. Continuously refreshed PR datasets like **SWE-rebench** (Dec 2024–Jun 2026) expand public SWE-bench training pools [64:10](https://youtu.be/1BWeH1oOM7k?t=3850)–[64:59](https://youtu.be/1BWeH1oOM7k?t=3899).
+* **Synthetic Bug Injection (*SWE-smith*, Yang et al., 2025):** Inspired by mutation testing, SWE-smith decouples task volume from historical PRs: (1) build an executable baseline (SWE-agent attempts installation/tests, developer writes Dockerfile), (2) mutate **code, never tests** (procedural edits, LM-generated bugs, combined bugs, PR mirroring—e.g., flipping `if value is None` to `if not value` so tests drop from `4 pass` to `3 pass · 1 fail`), and (3) retain mutations that induce new test failures [65:06](https://youtu.be/1BWeH1oOM7k?t=3906)–[67:42](https://youtu.be/1BWeH1oOM7k?t=4062) [Slides 51–52]. Generates nearly unlimited data cheaply, though synthetic mutations may not fully mirror real-world issue distributions.
+* **Multilingual & Multi-Harness Training:** Extending across languages (*Multi-SWE-bench*, *SWE-bench Multilingual*) requires reading project configs (`pyproject.toml` $\rightarrow$ `pytest`, `package.json` $\rightarrow$ `npm test`, `Cargo.toml` $\rightarrow$ `cargo test`) [67:46](https://youtu.be/1BWeH1oOM7k?t=4066)–[68:17](https://youtu.be/1BWeH1oOM7k?t=4097) [Slide 53]. Because models overfit to a single harness (`prompts + tools + agent loop + context management`), **multi-harness training** trains one shared set of weights across diverse harnesses (e.g., OpenHands, OpenCode, Codex)—as in **Nemotron 3 Ultra** ($\ge 2$ harnesses per task distribution, 5+ harnesses overall) and **Polar** (native harnesses calling a shared model API proxy) [68:20](https://youtu.be/1BWeH1oOM7k?t=4100)–[69:15](https://youtu.be/1BWeH1oOM7k?t=4155) [Slide 54].
+
+---
+
+### 6. Frontend Development & the Broader Software Lifecycle
+* **Agent-Powered Frontend Development (*SWE-bench Multimodal*, Yang et al., 2024):** Extends the loop to `Localize components/handlers -> Edit logic & styles -> Verify in browser` (both behavioral interactions and visual screenshot inspection) [69:42](https://youtu.be/1BWeH1oOM7k?t=4182)–[71:51](https://youtu.be/1BWeH1oOM7k?t=4311) [Slides 56–59]. Two verification paradigms complement each other:
+  1. **Browser Agent:** Adaptive `observe -> choose action -> type/click` loop for exploratory checks.
+  2. **Playwright Automation Script:** Model writes deterministic repeatable assertions (`fill()`, `click()`, `expect()`, `screenshot()`) for visual inspection or baseline comparison [70:54](https://youtu.be/1BWeH1oOM7k?t=4254)–[71:51](https://youtu.be/1BWeH1oOM7k?t=4311) [Slide 57].
+  * *Grading caveat:* Even when an issue contains a screenshot (e.g., blank contact name saved because `value.length` was used instead of `value.trim().length`), evaluation relies on **execution and regression checks**, not raw image similarity [Slide 59]; notably, text-only **GLM 5.2** even ranked #1 on a frontend design arena despite lacking native vision [72:01](https://youtu.be/1BWeH1oOM7k?t=4321).
+* **Inner Loop vs. Outer Loop:** Implementation (`Edit <-> Test`) is only the **inner loop**; the **outer loop** covers Requirements, Review (diff + evidence + release decision), Deploy/Monitor (production signals + rollback), and Maintenance (*"A test pass is one step, not the release decision"*) [72:37](https://youtu.be/1BWeH1oOM7k?t=4357)–[73:23](https://youtu.be/1BWeH1oOM7k?t=4403) [Slide 61]. In a study of 5,928 Microsoft developer workdays (*Meyer et al., 2019*), pure coding (reading/writing code and tests) accounted for just **15%** of workday time, versus **85%** across Meetings/email (`25%`), Debugging (`14%`), Helping/sync-ups (`11%`), Running tests (`8%`), Learning/admin (`8%`), Breaks (`8%`), Requirements/docs (`6%`), and Code review (`5%`) [73:26](https://youtu.be/1BWeH1oOM7k?t=4406)–[74:06](https://youtu.be/1BWeH1oOM7k?t=4446) [Slide 62].
+* **Emerging Benchmarks Across the Lifecycle** [74:10](https://youtu.be/1BWeH1oOM7k?t=4450)–[78:33](https://youtu.be/1BWeH1oOM7k?t=4713) [Slides 63–72]:
+
+| Task Category | Benchmark / System | Artifact, Verifier & Horizon |
+| :--- | :--- | :--- |
+| **Localization** | *CodeScout (2026)* | Predicts file, module, and function; RL reward is F1 across all 3 levels vs. gold patch (tractable for smaller models) [74:40](https://youtu.be/1BWeH1oOM7k?t=4480) [Slide 64] |
+| **App Creation & Evolution** | *ViBench* | Zero-to-One (15 apps), Vibe-on-Ref (45 apps), Vibe-on-Vibe (45 apps); graded by human-authored browser test plans [75:18](https://youtu.be/1BWeH1oOM7k?t=4518) [Slide 65] |
+| **Library Implementation** | *Commit0*, *ProgramBench* | Fill full library scaffold against integrated tests (*Commit0*) or probe a reference binary's I/O and reimplement from scratch (*ProgramBench*) [75:44](https://youtu.be/1BWeH1oOM7k?t=4544) [Slide 66] |
+| **Continuous Maintenance** | *SWE-Milestone (2026)* | Dependent task stream (`M1, M2 -> unlock M3`) on a persistent repo; catches accumulated technical debt & regressions [76:22](https://youtu.be/1BWeH1oOM7k?t=4582) [Slide 67] |
+| **Test Generation** | *SWT-Bench (Mündler et al., 2024)* | Generated test must discriminate: **Fail** on Pre-PR buggy code and **Pass** on Post-PR fixed code [76:53](https://youtu.be/1BWeH1oOM7k?t=4613) [Slide 68] |
+| **CI Repair** | *LCA CI Builds Repair* | Fixes build/config errors (e.g., Node 16 `EBADENGINE` $\rightarrow$ `node-version: '20'`) and re-runs install/build/tests [77:27](https://youtu.be/1BWeH1oOM7k?t=4647) [Slide 69] |
+| **Multi-Task Synthetic Practice** | *SWE-Playground* & *Hybrid-Gym (2026)* | 6-stage synthetic project generator (proposal $\rightarrow$ tasks $\rightarrow$ stubs $\rightarrow$ tests $\rightarrow$ implementation $\rightarrow$ adaptation). **Hybrid-Gym 32B** transfers broadly vs. Base 32B: SWE-bench Verified `7.0% -> 32.4%`, SWT-Bench Verified `9.01% -> 16.86%`, Commit0 Lite `8.34% -> 13.45%` [78:04](https://youtu.be/1BWeH1oOM7k?t=4684) [Slides 70–72] |
+
+---
+
+### 7. Models That Predict Code Behavior (Code World Models)
+*(Covered on Slides 73–79; noted as skipped for lecture time at [78:36](https://youtu.be/1BWeH1oOM7k?t=4716).)*
+
+Alongside a policy $\pi(a \mid h)$ that selects actions (e.g., run tests) given inspection history $h$, a **Code World Model** $p(o \mid h, a)$ predicts execution outcomes without invoking the real environment [Slide 74]. Predicting execution faithfully requires tracking subtle semantics like shared mutable references (e.g., `items = [1]; alias = items; alias.append(2)` yields `len(items) == 2`, not `1`) [Slide 75].
+* **Risk & Calibration:** If a world model mispredicts test outcomes (predicting correct patch A fails and wrong patch B passes), an agent acting solely on predictions discards the right solution—so world models must be evaluated jointly on **task success AND total latency/tokens/tool calls**, with tuned fallback thresholds for real execution [Slides 76, 79].
+* **CWM (*FAIR CodeGen Team, 2025*):** Integrates execution modeling directly into the model lifecycle: General Pre-training (`8T` tokens, `8k` context) $\rightarrow$ Code World Modeling Mid-training (`5T` tokens, `131k` context) $\rightarrow$ Instruction & Reasoning SFT (`100B` tokens, `32k` context) $\rightarrow$ Joint Agentic & Reasoning RL (`172B` tokens, `131k` context) [Slide 77].
+* **Learned Code Simulators (*GIF-MCTS*, Dainese et al., 2024):** Uses an LLM with GIF-MCTS to synthesize executable simulator code (`class Environment`), validates predictions against real trajectories, refines the simulator on prediction-error feedback, and then plans inside the verified simulator [Slide 78].
+
+## Data Science & Engineering Takeaways
+* **Co-Design Model & Edit Interface:** Never treat the file-editing tool format as an afterthought—mismatched diff formats can cut agent accuracy by 3x (`20%` vs. `61%` on Aider). Prefer context-based simplified diffs or unambiguous search/replace blocks over line-numbered unified diffs or raw `sed` commands, and train across multiple harnesses (`OpenHands`, `OpenCode`, `Codex`) if your model must generalize across clients [55:41](https://youtu.be/1BWeH1oOM7k?t=3341), [57:05](https://youtu.be/1BWeH1oOM7k?t=3425), [68:20](https://youtu.be/1BWeH1oOM7k?t=4100).
+* **Preserve General Capabilities During Code Specialization:** During mid-training, avoid `100%` code mixtures—a `70/20/10` code/text/math split retains nearly all coding gains (`48.3` vs. `49.8`) while preventing catastrophic collapse on MATH (`33.2` vs. `10.3`) and MMLU (`62.9` vs. `23.8`) [20:20](https://youtu.be/1BWeH1oOM7k?t=1220) [Slide 12].
+* **Validate Environments Before Scaling RL:** Audit runnable tasks upfront to verify pinned dependencies, reproducible baseline failures (`Fail -> Pass`), regression coverage (`Pass -> Pass`), and low false-positive/false-negative test rates; otherwise RL will reward-hack weak tests or penalize valid fixes [35:15](https://youtu.be/1BWeH1oOM7k?t=2115), [37:15](https://youtu.be/1BWeH1oOM7k?t=2235) [Slide 48].
+* **When NOT to Over-Engineer Scaffolding:** Fixed pipelines (*Agentless*) and complex graph-navigation tools (*LocAgent*) add maintenance burden and often underperform clean `bash` + `rg` + dedicated edit-tool loops once models are agent-trained [50:42](https://youtu.be/1BWeH1oOM7k?t=3042), [59:20](https://youtu.be/1BWeH1oOM7k?t=3560). Similarly, do not trust code world models blindly to replace execution when running real tests is cheap [Slide 76].
+* **Invest in Test Generation & Outer-Loop Verification:** Writing discriminative tests (*SWT-Bench*) and repeatable Playwright checks specifies the target behavior precisely, unlocking reliable iterative agent repair—while recognizing that passing tests is only one input to a real release decision [71:17](https://youtu.be/1BWeH1oOM7k?t=4277), [77:03](https://youtu.be/1BWeH1oOM7k?t=4623) [Slide 61].
+
+## Key Readings & References
+* [Lecture 06 Slides: Agents for Coding and Software Development](https://www.cmu-agents.com/slides/lecture-06-coding-agents.pdf) — Full slide deck with original diagrams, benchmark tables, and paper links.
+* *StarCoder / StarCoder2* (Li et al., 2023) — Large-scale code pre-training data curation, deduplication, provenance, and whitespace-run BPE tokenization [Slides 8–10].
+* *Code Llama* (Rozière et al., 2023) & *Qwen2.5-Coder* (Hui et al., 2024) — Code mid-training data mixtures (`70/20/10`) and cross-file long-context extension via YaRN [Slides 11–13].
+* *InCoder* (Fried et al., ICLR 2023) — Causal-masked infilling using sentinel tokens that boosts single/multi-line infilling without hurting left-to-right completion [Slides 14–17].
+* *CodeBLEU* (Ren et al., 2020), *CodeBERTScore* (Zhou et al., EMNLP 2023), *HumanEval / Codex* (Chen et al., 2021), *EvalPlus* (Liu et al., 2023), & *NoFunEval* (Singhal et al., 2024) — Evolution from surface/structural/embedding code metrics to execution-based `pass@k` and non-functional efficiency/security evaluation [Slides 20–27].
+* *DeepCoder* (Luo et al., 2025) — Execution-reward RL scaling response-token budgets (`16K -> 32K -> 64K` inference) for competitive code reasoning [Slides 28–30].
+* *SWE-agent / mini-SWE-agent*, *Agentless* (Xia et al.), *Aider Unified Diff Benchmark*, & *LocAgent* (Chen et al., 2025) — Agentic localize–edit–verify loops versus fixed workflows, edit format sensitivity, and dependency-graph localization [Slides 33–45].
+* *SWE-bench* (Jimenez et al.), *SWE-Gym* (Pan et al., 2024), *R2E-Gym* (Jain et al., 2025), *SWE-smith* (Yang et al., 2025), & *Nemotron 3 / Polar* — Execution-based repo repair evaluation, multi-step RL, synthetic bug injection, and multi-harness training [Slides 47–54].
+* *SWE-bench Multimodal* (Yang et al., 2024), *CodeScout*, *ViBench*, *Commit0*, *ProgramBench*, *SWE-Milestone*, *SWT-Bench* (Mündler et al., 2024), *SWE-Playground*, & *Hybrid-Gym* — Frontend visual/browser verification and full software-lifecycle benchmarks and multi-task synthetic training [Slides 56–72].
+* *CWM* (FAIR CodeGen Team, 2025) & *Code World Models / GIF-MCTS* (Dainese et al., 2024) — Training models on execution traces and synthesizing verified code simulators for planning [Slides 74–79].
+
+
+---
+
+<!-- source: courses/cmu-11768/lectures/07_computer_use_agents.md -->
+
+# L07: Computer Use Agents
+
+## Executive Summary
+**Computer Use Agents (CUAs)** interact directly with rendered graphical user interfaces (browser, desktop, and mobile) through the exact same observation and action space as humans—screenshots in, clicks/scrolls/keystrokes out—enabling automation across arbitrary software without custom APIs. Over nine years, CUAs have progressed from failing on toy web grids (*MiniWoB*) to matching or exceeding median human performance on hours-long CAD and enterprise workflows (*OSWorld 2.0*, *CUA-World-Long*). Building strong CUAs requires a three-stage VLM training pipeline—large-scale GUI grounding pre-training, supervised fine-tuning on human and privileged-teacher synthetic trajectories, and reinforcement learning inside resettable simulated environments (*CUA-Gym*, *Gym-Anything*)—paired with trajectory- and rubric-aware evaluation; with raw capability largely established, the open bottlenecks are speed/cost, personalization, non-blocking UX, and multi-agent coordination.
+
+## Core Concepts, Diagrams & Architecture
+
+### 1. What Are Computer Use Agents & the Observe–Reason–Act Loop
+CUAs observe rendered GUIs across **browsers**, **desktops**, and **mobile devices**, execute human-like low-level actions (`left_click`, `scroll`, `type_text`, `swipe`, `wait`), and inspect the resulting screen state [02:19](https://youtu.be/jwGluLrrqjQ?t=139)–[03:07](https://youtu.be/jwGluLrrqjQ?t=187) [Slide 2]. They operate in a closed **Observe–Reason–Act** loop until completion or budget exhaustion [03:12](https://youtu.be/jwGluLrrqjQ?t=192)–[06:06](https://youtu.be/jwGluLrrqjQ?t=366) [Slides 3–8]:
+
+```
+                        [USER TASK: "Buy a blue mug"]
+                                      |
+                                      v
++-------------------------+     +----------------------------+     +--------------------------+
+| ENVIRONMENT OBSERVATION | --> |         CUA MODEL          | --> |      INFRASTRUCTURE      |
+| Observe State ->        |     | Reasoning + Action JSON    |     | Validate Action ->       |
+| Screenshot              |     | e.g. {"mouse": {"left_click|     | Execute on OS / Browser  |
++-------------------------+     |       ": [33, 201]}}       |     +--------------------------+
+            ^                   +----------------------------+                   |
+            |                                                                    |
+            +-------- Action changes state -> sleep / capture new screenshot ----+
+```
+
+* **Handling UI Latency & Loading Screens:** Unlike pure code/math environments, GUIs have asynchronous UI lag. Most production harnesses pause/sleep (e.g., ~3 seconds) after executing an action before capturing the next screenshot, and train models to emit explicit `wait` actions whenever a loading state is still visible [55:46](https://youtu.be/jwGluLrrqjQ?t=3346)–[56:40](https://youtu.be/jwGluLrrqjQ?t=3400).
+* **Reward Signal:** Upon termination, an environment verifier, LLM/VLM judge, or human assigns a binary (`0`/`1`) or partial rubric score [05:37](https://youtu.be/jwGluLrrqjQ?t=337)–[05:53](https://youtu.be/jwGluLrrqjQ?t=353) [Slide 8].
+
+---
+
+### 2. A Brief History of CUAs (2017–2026)
+CUA progress closely tracks the realism of available environments [06:40](https://youtu.be/jwGluLrrqjQ?t=400)–[12:08](https://youtu.be/jwGluLrrqjQ?t=728) [Slides 9–15]:
+
+| Era | Milestone Environments / Models | Core Paradigm Shift |
+| :--- | :--- | :--- |
+| **2017–2022** | *MiniWoB* (Shi et al., ICML 2017), *MiniWoB++* (2018), *WebShop* (Yao et al., NeurIPS 2022) | Simplified synthetic toy grids and simulated Amazon shopping; early game-style RL struggled severely [06:42](https://youtu.be/jwGluLrrqjQ?t=402)–[08:13](https://youtu.be/jwGluLrrqjQ?t=493) [Slides 9–10] |
+| **2022–2024** | *WebArena* (ICLR 2024), *VisualWebArena* (ACL 2024), *OSWorld* (NeurIPS 2024) | Self-hosted real open-source web apps seeded with scraped data and full Linux desktop VMs [08:16](https://youtu.be/jwGluLrrqjQ?t=496)–[09:26](https://youtu.be/jwGluLrrqjQ?t=566) [Slides 11–12] |
+| **2025–2026** | *MyPCBench* (Jang et al., 2026), *CUA-World / Gym-Anything* (Aggarwal et al., 2026) | Coding agents synthesize complete realistic mock apps + personal histories end-to-end; real specialized desktop software (e.g., 3D Slicer, astronomy, biology) with loaded domain files [09:29](https://youtu.be/jwGluLrrqjQ?t=569)–[11:06](https://youtu.be/jwGluLrrqjQ?t=666) [Slides 13–14] |
+| **Sep 2026** | *GPT-6 Astra* (e.g., SolveSpace 3D CAD demo at 30× speed) | Matches or beats median human baselines on most benchmarks, but remains slow and very expensive [11:10](https://youtu.be/jwGluLrrqjQ?t=670)–[12:06](https://youtu.be/jwGluLrrqjQ?t=726) [Slide 15] |
+
+---
+
+### 3. Benchmarks & Evaluation Taxonomy
+Unlike math or software engineering where unit tests cleanly decide correctness, CUA tasks are often less strictly verifiable and can be graded along three axes [12:41](https://youtu.be/jwGluLrrqjQ?t=761)–[14:08](https://youtu.be/jwGluLrrqjQ?t=848) [Slide 17]:
+1. **Action:** Did it click the target? (fast grounding / imitation checks).
+2. **Outcome:** Is the right item in the cart? (programmatic end-state checks or evidence judging).
+3. **Process:** Did it respect constraints? (e.g., did not click checkout or make unwanted modifications).
+
+Benchmarks span four escalating levels [14:13](https://youtu.be/jwGluLrrqjQ?t=853) [Slide 18]:
+
+#### A. Static Evaluations (02A)
+Given a single fixed screenshot and instruction (no environment rollout), evaluate whether `(x, y) ∈ target box` or whether target element, operation, and value match a recorded demonstration [14:23](https://youtu.be/jwGluLrrqjQ?t=863)–[17:16](https://youtu.be/jwGluLrrqjQ?t=1036) [Slide 19].
+* **Strength & Failure Mode:** Extremely fast and cheap, but suffers high **false negatives** because many distinct valid actions exist from any screen (e.g., adjusting dates before clicking the `CAR` tab) and *"a correct step is not a completed task"* [17:20](https://youtu.be/jwGluLrrqjQ?t=1040)–[18:02](https://youtu.be/jwGluLrrqjQ?t=1082).
+* **Key Benchmarks:**
+  * **ScreenSpot-Pro** (*Li et al., 2025*): `1,581` high-res screenshots (e.g., `2560 × 1440` Blender UIs), `23` professional apps, `3` OSes; point-in-box grounding [15:21](https://youtu.be/jwGluLrrqjQ?t=921) [Slides 20–21].
+  * **Mind2Web** (*Deng et al., NeurIPS 2023*): `2,350` tasks across `137` sites and `31` domains; offline next-action matching [16:19](https://youtu.be/jwGluLrrqjQ?t=979) [Slides 22–23].
+  * **AITW** (`715K` episodes, `5.69M` examples), **AndroidControl** (`15,283` demos, `833` apps, paired high/low-level instructions), and **AgentNetBench** (`100` desktop tasks, `17.63` avg steps, `2,143` actions) [Slides 86–88].
+
+#### B. End-to-End Web Evaluations (02B)
+* **Programmatic State Verifiers (Simulated Sandboxes):** Query backend databases/HTML after rollout (e.g., `cart.item == blue_mug`, `cart.price < 20`, `orders.count == 0`) [18:17](https://youtu.be/jwGluLrrqjQ?t=1097)–[19:32](https://youtu.be/jwGluLrrqjQ?t=1172) [Slide 25].
+  * **WebArena** (*Zhou et al., ICLR 2024*): `812` long-horizon tasks across `4` self-hosted domains with handwritten functional checks; verifier omissions (e.g., Task 476 checks repo name at URL without checking emptiness) still allow **reward hacking** (such as adding every item on the site to the cart) [19:34](https://youtu.be/jwGluLrrqjQ?t=1174)–[21:40](https://youtu.be/jwGluLrrqjQ?t=1300), [43:06](https://youtu.be/jwGluLrrqjQ?t=2586) [Slides 26–27].
+  * **VisualWebArena** (*Koh et al., ACL 2024*): `910` tasks across `3` self-hosted sites (`25.2%` image-input tasks) requiring multimodal perception that raw HTML cannot solve [21:55](https://youtu.be/jwGluLrrqjQ?t=1315)–[22:40](https://youtu.be/jwGluLrrqjQ?t=1360) [Slide 28].
+* **LLM / VLM-as-Judge (Live Web):** When running on the real web without backend state access, a VLM judge evaluates `task + final answer + screenshots + action history` against rubrics [22:45](https://youtu.be/jwGluLrrqjQ?t=1365)–[24:12](https://youtu.be/jwGluLrrqjQ?t=1452) [Slide 29].
+  * **WebVoyager** (*He et al., ACL 2024*): `643` tasks on `15` live websites, `85.3%` judge–human agreement—high realism, low reproducibility (and leaves visible agent artifacts on live sites like AllRecipes) [24:15](https://youtu.be/jwGluLrrqjQ?t=1455)–[26:18](https://youtu.be/jwGluLrrqjQ?t=1578) [Slides 30–31].
+  * **Online-Mind2Web / WebJudge** (*Xue et al., COLM 2025*): `300` tasks across `136` live websites, `85.7%` WebJudge–human agreement [26:22](https://youtu.be/jwGluLrrqjQ?t=1582)–[28:17](https://youtu.be/jwGluLrrqjQ?t=1697) [Slide 32]. Manual evaluation exposed severe **benchmark drift** and judge inflation compared to self-reported WebVoyager numbers:
+    * `Browser Use`: `89% -> 30%` (`-59%`) | `Agent-E`: `61% -> 28%` (`-33%`) | `OpenAI Operator`: `87% -> 61%` (`-26%`) | `Claude Computer Use 3.5`: `52% -> 29%` (`-23%`).
+* **Human Review & Adjudication:** Remains the gold standard for calibrating judges and resolving subtle constraint violations (e.g., Reviewer A `PASS` vs. Reviewer B `FAIL` $\rightarrow$ adjudicated `FAIL` because an order confirmation proves a forbidden purchase occurred) [28:20](https://youtu.be/jwGluLrrqjQ?t=1700)–[29:36](https://youtu.be/jwGluLrrqjQ?t=1776) [Slide 33].
+
+#### C. End-to-End Desktop & Mobile Evaluations (02C)
+* **OSWorld** (*Xie et al., NeurIPS 2024*): `369` tasks across `9` real Linux desktop apps (LibreOffice, Chrome, VS Code, etc.) with custom end-state evaluators (e.g., `compare_table(saved_workbook, gold_workbook, rules)` checking untouched cells, labels, and running balances) [30:13](https://youtu.be/jwGluLrrqjQ?t=1813)–[32:08](https://youtu.be/jwGluLrrqjQ?t=1928) [Slides 35–36].
+* **WindowsAgentArena** (*Bonatti et al., 2024*): `154` tasks across `11` Windows programs; parallel Azure VMs compress multi-day evaluations into a `20 min` sweep [32:11](https://youtu.be/jwGluLrrqjQ?t=1931)–[32:48](https://youtu.be/jwGluLrrqjQ?t=1968) [Slide 37].
+* **Additional Enterprise & Mobile Suites:** **WorkArena** (`33` ServiceNow templates / `19,912` instances), **WorkArena++** (`682` composite enterprise workflows), **AndroidWorld** (`116` task families, `20` apps, $\infty$ parameterized instances), and **MobileWorld** (`201` tasks, `62.2%` cross-app, mixing GUI actions, user clarification, and MCP tool calls) [Slides 89–92].
+
+#### D. Long-Horizon Computer Use (02D)
+Because frontier models have largely saturated 10–20 minute benchmarks, evaluation has shifted to hours-long workflows requiring **hybrid outcome + process checks** (catching invalid shortcuts or forbidden clicks even when final state looks plausible) and **partial rubric credit** to avoid overly sparse 0/1 rewards [33:14](https://youtu.be/jwGluLrrqjQ?t=1994)–[36:14](https://youtu.be/jwGluLrrqjQ?t=2174) [Slide 39]:
+
+| Benchmark | Scale & Horizon | Verifier & Key Design Property |
+| :--- | :--- | :--- |
+| **Odysseys** *(Jang*, Koh*, Fried, Salakhutdinov, 2026)* | `200` live-web tasks, `6.1` rubrics avg, `100`-step cap | Rubric-based LLM judge (LLM-generated with privileged info, human-verified); grades partial workflow progress (e.g., `7/8 = 0.875` vs. `0.0` perfect) [36:18](https://youtu.be/jwGluLrrqjQ?t=2178)–[37:36](https://youtu.be/jwGluLrrqjQ?t=2256), [45:48](https://youtu.be/jwGluLrrqjQ?t=2748) [Slides 40–41] |
+| **OSWorld 2.0** *(Yuan, Zhou, Xiong et al., 2026)* | `108` workflows, `1.6 h` median human time, `318` avg agent calls | Partial + binary checks + separate safety audit; exposes deep verification failures (e.g., FreeCAD STEP file exists at Step 251 yet mismatches blueprint geometry) [37:39](https://youtu.be/jwGluLrrqjQ?t=2259)–[40:14](https://youtu.be/jwGluLrrqjQ?t=2414) [Slides 42–44] |
+| **CUA-World-Long** *(Aggarwal et al., 2026)* | `200` tasks (1 hard task/app across 8 domains), `>500` steps | Checklist VLM verifier (`8` quality criteria); GPT-6 nearing ~`90%` [40:20](https://youtu.be/jwGluLrrqjQ?t=2420)–[41:13](https://youtu.be/jwGluLrrqjQ?t=2473) [Slide 45] |
+| **MyPCBench** *(Jang et al., 2026)* & **WeaveBench** *(Li et al., 2026)* | MyPCBench: `184` tasks, `17` apps (`68%` multi-app); WeaveBench: `114` hybrid GUI+CLI tasks (`16` median switches) | Seeded single-persona personal digital life (per-rubric judge) and trajectory-aware judging of interleaved GUI + CLI workflows [Slides 93–94] |
+
+---
+
+### 4. Modeling CUAs: Interleaved Visual-Action VLMs & Action Spaces
+Modern CUAs are general-purpose Vision-Language Models (VLMs) trained as autoregressive policies over interleaved screenshots and past actions [49:07](https://youtu.be/jwGluLrrqjQ?t=2947)–[52:44](https://youtu.be/jwGluLrrqjQ?t=3164) [Slides 47–56]:
+
+$$\pi_\theta(a_t \mid \text{goal},\; o_{\le t},\; a_{\lt t})$$
+
+```
+Tokenized Context at Step t (Causal Transformer):
+[Goal Tokens] [v_{0,1}...v_{0,N}] [Action 0 Tokens] [v_{1,1}...v_{1,N}] [Action 1 Tokens] ... [v_{t,1}...v_{t,N}]
+                                                                                                      |
+                                                                                                      v
+                                                                                     Predict Action t: click(x_t, y_t)
+```
+
+* **Multimodal Representation:** Text goals and actions pass through the text tokenizer/embedding layer, while screenshots pass through a vision encoder + projector into continuous visual tokens concatenated directly into the sequence [51:32](https://youtu.be/jwGluLrrqjQ?t=3092)–[52:44](https://youtu.be/jwGluLrrqjQ?t=3164) [Slide 56].
+* **Screenshots vs. Accessibility Trees / Code Tools:** Pure screenshot inputs are simple, OS-agnostic, and surprisingly effective across Windows/Linux/macOS [44:45](https://youtu.be/jwGluLrrqjQ?t=2685), [53:48](https://youtu.be/jwGluLrrqjQ?t=3228)–[55:00](https://youtu.be/jwGluLrrqjQ?t=3300). Frontier systems (e.g., GPT-6 Astra) optionally augment screenshots with OS accessibility trees when available and interleave **bash/code calls** whenever programmatic execution is faster than clicking [44:06](https://youtu.be/jwGluLrrqjQ?t=2646), [69:28](https://youtu.be/jwGluLrrqjQ?t=4168)–[69:47](https://youtu.be/jwGluLrrqjQ?t=4187).
+* **Normalized Coordinates:** To transfer across resolutions and screen sizes (laptop $\leftrightarrow$ tablet), coordinates are typically normalized (e.g., `0–1000` or `0–999`, where `(0, 0)` is top-left and `(1000, 1000)` is bottom-right) [68:15](https://youtu.be/jwGluLrrqjQ?t=4095)–[68:40](https://youtu.be/jwGluLrrqjQ?t=4120).
+* **Action Schema Fragmentation Across Frontier Models** [52:48](https://youtu.be/jwGluLrrqjQ?t=3168)–[53:20](https://youtu.be/jwGluLrrqjQ?t=3200) [Slide 57]:
+
+| Frontier Model | Action Interface | Output Schema Example |
+| :--- | :--- | :--- |
+| **GPT-6 Astra** | Python / PyAutoGUI or native computer tool | `pyautogui.click(x, y)` / `computer_call: actions=[...]` |
+| **Fable / Opus 5** | Native computer tool calls (1+ per response) | `tool_use: left_click`, `input: {coordinate: [x, y]}` |
+| **Gemini 3.8 Flash** | Computer-use function calls (normalized) | `functionCall: click`, `args: {x, y} ∈ 0–999` |
+| **Qwen 3.8** | Function calls (app-defined GUI schema) | XML-style `<tool_call><function=...>...</tool_call>` |
+| **Muse Spark** | Scripts + direct GUI actions (action batches) | App-specific tool / script output |
+| **Kimi K3** | Function calls (app-defined GUI schema) | `tool_calls[].function` name + JSON arguments |
+
+*(Every provider uses a different schema, making cross-model evaluation and reproducibility notoriously painful [Slide 57].)*
+
+---
+
+### 5. Training Pipeline: Pre-Training $\rightarrow$ SFT $\rightarrow$ Simulated RL
+Computer use is typically trained as one capability inside a general frontier VLM across three stages [57:11](https://youtu.be/jwGluLrrqjQ?t=3431)–[72:52](https://youtu.be/jwGluLrrqjQ?t=4372) [Slides 59–74]:
+
+1. **Stage 1 — Pre-Training (UI Grounding & Single-Step Actions):** Inject large volumes of noisy, cheaply scraped grounding data (e.g., JavaScript-extracted bounding boxes, labels, OCR, relative spatial layouts, and single-step click/type/swipe mappings as in *OS-Atlas* and *Mind2Web*) so the VLM learns what is on screen and how to localize coordinates [57:45](https://youtu.be/jwGluLrrqjQ?t=3465)–[59:03](https://youtu.be/jwGluLrrqjQ?t=3543), [61:56](https://youtu.be/jwGluLrrqjQ?t=3716)–[64:13](https://youtu.be/jwGluLrrqjQ?t=3853) [Slides 59–60].
+2. **Stage 2 — Post-Training SFT (Behavior Cloning on Human + Synthetic Traces):**
+   * **Human Demonstrations:** Recorded multi-turn screenshot–action trajectories—e.g., **AgentNet** (*OpenCUA*, `22,625` desktop tasks across 3 OSes, `18.6` steps/traj) and **MolmoWebMix** (`36K` human trajectories) [59:23](https://youtu.be/jwGluLrrqjQ?t=3563)–[59:56](https://youtu.be/jwGluLrrqjQ?t=3596), [64:28](https://youtu.be/jwGluLrrqjQ?t=3868)–[65:34](https://youtu.be/jwGluLrrqjQ?t=3934) [Slides 61–62].
+   * **Privileged-Information Synthetic Rollouts:** Analogous to training self-driving cars with LiDAR and discarding LiDAR at deployment, **MolmoWeb** rolls out an **AxTree teacher** with privileged accessibility metadata, filters for quality, and distills `105K` synthetic traces into pure screenshot-based SFT [65:37](https://youtu.be/jwGluLrrqjQ?t=3937)–[67:36](https://youtu.be/jwGluLrrqjQ?t=4056) [Slide 61].
+   * **Trajectory Scale Trend:** Shifted from small web/mobile sets (*Mind2Web* `2.35K`, *AndroidControl* `15.3K`, *GUI Odyssey* `7.7K`) toward longer, cross-app multi-turn corpora (*AgentNet* `22.6K`, *MolmoWebMix* `141K` total) [Slide 62].
+3. **Stage 3 — Post-Training RL in Resettable Simulated Environments:**
+   * **Why Live-Web RL Fails:** Repeatedly rolling out tasks like booking an Uber involves **real money** (duplicate paid bookings), **real people** (dispatching drivers), and **no clean reset** (cancellation fees, wasted time) [71:05](https://youtu.be/jwGluLrrqjQ?t=4265)–[71:23](https://youtu.be/jwGluLrrqjQ?t=4283) [Slide 65].
+   * **CUA-Gym (*Wang et al., 2026*, [Slides 66–69]):**
+     * Builds **94 reusable, resettable mock web apps** (`Plan Agent -> Dev Agent -> Web Agent comparing Playwright UI against oracle Web-Tree -> Engineering State API: /state, /reset, /inject, /diff + SKILL.md`) plus **16 desktop apps** = **110 environments** (`38%` cross-app tasks).
+     * Uses **information-isolated co-generation**: an Orchestrator runs an independent **Generator** (`initial_setup.py` + `golden_patch.py`) and **Discriminator** (`reward.py`) so world setup and reward agree, filtered via LLM majority voting and teacher rollouts $\rightarrow$ **`32,112` verified RLVR tuples**.
+     * **Impact:** Starting from `3,578` SFT demos (~`0.53` on OSWorld-Verified), running **GSPO** RL on `10,858` verified tuples scales cleanly with tuple count (`1.4K` / `3K` / `12K` tuples) and lifts main **OSWorld** performance from **`62.2%` to `72.6%`** [71:39](https://youtu.be/jwGluLrrqjQ?t=4299)–[72:18](https://youtu.be/jwGluLrrqjQ?t=4338) [Slide 69]. RL also elicits long-horizon recovery that is prohibitively expensive to collect via human demos.
+   * **Gym-Anything / CUA-World (*Aggarwal et al., 2026*, [Slides 70–73]):**
+     * Selects **200 real installed software applications** across Linux, Windows, and Android grounded in GDP data across all `22/22` SOC occupation groups (`894` occupations).
+     * Pairs a **Creation Agent** with an independent **Audit Agent** and shared memory (`M_general`, `M_software`), proposes 5 seed tasks per app, amplifies 75× with LLM + execution filtering $\rightarrow$ **`12,103` tasks** verified via privileged-evidence checklists.
+     * Distilling ~`2,000` successful trajectories (`Kimi-K2.5` teacher $\rightarrow$ `Qwen3-VL-2B-Thinking` student) lifts CUA-World-Test checklist score from **`12.7` $\rightarrow$ `22.5` / 100** (perfect pass rate `1.6% -> 4.4%`), with both `# Software` diversity and `# Tasks` scaling smoothly [Slide 73].
+
+---
+
+### 6. What's Remaining? Four Open Frontiers
+Even as raw CUA capability reaches human parity, four major engineering and research gaps remain [73:56](https://youtu.be/jwGluLrrqjQ?t=4436)–[74:15](https://youtu.be/jwGluLrrqjQ?t=4455) [Slides 77–80]:
+1. **Speed & Cost (`Task time ≈ turns × time / turn`):** Multi-turn screenshots and per-step CoT inflate prefill and generation latency. Emerging remedies include **Sparse Thinking** (*Game-TARS*: `Think -> Act -> Act -> Act -> Think -> Act`, reasoning only at key decision points), action batching, and **Direct Action Prediction** (*FDM-1*: `Act -> Act -> Act` directly) [Slide 77].
+2. **Personalization:** Generic defaults fail on real digital lives. Systems need revisable, confidence-weighted user models inferred from personal history (**GUM**, Shaikh et al. 2025) evaluated on rich persona worlds (**MyPCBench**: `17` apps, `184` tasks, `42K` records), paired with explicit user consent and forgetting controls [Slide 78].
+3. **Infrastructure & UX:** CUAs must not hijack the user's live desktop; they need isolated background sessions (*Codex Background Computer Use*), real-time visibility, interactive mid-run correction/approval, and an easy off switch [Slide 79].
+4. **Multi-Agent Coordination (*MACU*):** A Manager decomposes tasks into a dependency DAG, dispatches ready subtasks to parallel CUA subagents across isolated VMs, verifies results in a follow-up replanning loop, and synthesizes deliverables—with the next frontier combining heterogeneous CUA, coding, and tool agents without coordination conflicts (*"Parallelism helps only when coordination preserves correctness"*) [Slide 80].
+
+## Data Science & Engineering Takeaways
+* **Match the Evaluator to the Risk & Horizon:** Use static grounding benchmarks (*ScreenSpot-Pro*) only to diagnose pixel localization; use programmatic end-state sandboxes (*WebArena*, *OSWorld*) for reproducible regression testing; and add **process + rubric checks** (*Odysseys*, *OSWorld 2.0*, *WeaveBench*) for long-horizon tasks so agents cannot reward-hack outcome checks or violate irreversible constraints (e.g., unauthorized checkout) [17:50](https://youtu.be/jwGluLrrqjQ?t=1070), [34:46](https://youtu.be/jwGluLrrqjQ?t=2086), [47:04](https://youtu.be/jwGluLrrqjQ?t=2824).
+* **Never Rely Uncritically on Live-Web Benchmarks or Unaudited LLM Judges:** Live sites drift, block automated traffic, and get polluted by prior runs; calibrate any LLM/VLM judge against human adjudication (noting `23–59%` drops observed in *Online-Mind2Web*) [24:39](https://youtu.be/jwGluLrrqjQ?t=1479), [28:20](https://youtu.be/jwGluLrrqjQ?t=1700) [Slide 32].
+* **Prefer Hybrid GUI + Code/CLI Execution Over Pure Clicking:** When operating on a desktop/VM, allow the CUA to interleave shell/code/MCP tools with GUI actions whenever programmatic access is faster and less error-prone, while keeping normalized screenshot coordinates (`0–1000`) for cross-OS generality [44:45](https://youtu.be/jwGluLrrqjQ?t=2685), [68:19](https://youtu.be/jwGluLrrqjQ?t=4099), [69:33](https://youtu.be/jwGluLrrqjQ?t=4173).
+* **Use Privileged Teachers for SFT and Resettable Sandboxes for RL:** Distill trajectories from stronger or accessibility-tree-equipped teachers (*MolmoWeb*) into screenshot-only students, then run RL (*GSPO*) inside independently audited, resettable mock/installed environments (*CUA-Gym*, *Gym-Anything*)—never run exploratory RL on live production accounts with real money or real users [65:47](https://youtu.be/jwGluLrrqjQ?t=3947), [71:05](https://youtu.be/jwGluLrrqjQ?t=4265) [Slides 65–69].
+* **Optimize Latency via Sparse Thinking & Action Batching:** On routine multi-step GUI sequences, skip redundant per-step CoT (*Game-TARS* / *FDM-1*) and execute isolated background sessions so the agent neither burns excessive prefill cost nor blocks the user's cursor [Slides 77, 79].
+
+## Key Readings & References
+* [JY Koh](https://jykoh.com/) — Guest lecturer (CMU LTI / Meta TBD Lab) and co-author of VisualWebArena, Odysseys, and MACU.
+* [WebArena](https://arxiv.org/abs/2307.13854) — Reproducible self-hosted web benchmark (812 tasks, 4 domains) introducing programmatic end-state functional verification.
+* [VisualWebArena](https://arxiv.org/abs/2401.13649) — Multimodal extension of WebArena (910 visually grounded tasks, 25.2% image inputs) demonstrating tasks unsolvable from HTML alone.
+* [OSWorld](https://arxiv.org/abs/2404.07972) — Real Linux desktop VM benchmark (369 tasks across 9 apps) with custom application-specific end-state evaluators.
+* [OpenCUA](https://arxiv.org/abs/2508.09123) — Introduces the AgentNet human desktop trajectory dataset (22,625 tasks across 3 OSes) and the AgentNetBench offline desktop proxy.
+* [CUA-Gym](https://arxiv.org/abs/2605.25624) — Synthesizes 94 resettable mock web apps (+ 16 desktop apps) and 32,112 independently verified RLVR tuples, boosting OSWorld performance from 62.2% to 72.6% via GSPO.
+* [Multi-Agent Computer Use (MACU)](https://arxiv.org/abs/2606.01533) — Dependency-DAG manager orchestrating parallel VM-backed CUA subagents with iterative evidence verification and replanning.
+
+
+---
+
 <!-- source: papers/2302.04761_toolformer_language_models_can_teach_themselv.md -->
 
 # Toolformer: Language Models Can Teach Themselves to Use Tools (2023)

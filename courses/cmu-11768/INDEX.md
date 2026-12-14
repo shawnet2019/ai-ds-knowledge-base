@@ -12,6 +12,9 @@
 | L02 | [Agent Capabilities 1: Tool Use](lectures/02_agent_capabilities_1_tool_use.md) | Thu, Aug 27 | tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation |
 | L03 | [Agent Capabilities 2: Context Management for Long-Context Agents](lectures/03_agent_capabilities_2_context_management_for_long_context_age.md) | Tue, Sep 1 | long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding |
 | L04 | [Agent Capabilities 3: Skills and Memory](lectures/04_agent_capabilities_3_skills_and_memory.md) | Thu, Sep 3 | agent-memory, agent-skills, progressive-disclosure, skill-induction, workflow-memory, memory-consolidation |
+| L05 | [Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination](lectures/05_agent_capabilities_4_planning_task_decomposition_and_multi_a.md) | Tue, Sep 8 | agent-planning, task-decomposition, multi-agent-coordination, replanning, long-horizon-agents, plan-and-execute |
+| L06 | [Domains 1: Coding Agents](lectures/06_domains_1_coding_agents.md) | Thu, Sep 10 | coding-agents, code-models, agent-evaluation, swe-bench, reinforcement-learning, code-world-models |
+| L07 | [Computer Use Agents](lectures/07_computer_use_agents.md) | Tue, Sep 15 | computer-use-agents, gui-agents, vision-language-models, agent-evaluation, simulated-environments, reinforcement-learning |
 
 ## Assignments
 
