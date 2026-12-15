@@ -1030,6 +1030,516 @@ Even as raw CUA capability reaches human parity, four major engineering and rese
 
 ---
 
+<!-- source: courses/cmu-11768/lectures/08_training_1_supervised_fine_tuning_sft.md -->
+
+# L08: Training 1: Supervised Fine-Tuning (SFT)
+
+## Executive Summary
+While context windows and external memory artifacts adapt agents without altering weights, **Supervised Fine-Tuning (SFT)** bakes tool-calling syntax, multi-turn persistence, and domain workflows directly into model parameters so every subsequent call inherits the behavior with zero prompt overhead. In frontier agent post-training pipelines, SFT serves two distinct roles: providing a clean **cold-start policy** before reinforcement learning (avoiding base-model RL pathologies such as language mixing and weak initial reward signal) and **self-distilling / consolidating** specialist RL policies back into a single generalist checkpoint. Building effective agentic SFT requires careful engineering across loss masking, chat-template invariance, teacher and task-source selection, cross-domain data standardization (Agent Data Protocol), token-vs.-sample mixture balancing, MoE load balancing, and whole-conversation packing, while evaluating end-to-end in live harnesses to overcome teacher-forcing exposure bias.
+
+## Core Concepts, Diagrams & Architecture
+
+### 1. Updating Model Weights & SFT's Place in the Agent Training Pipeline
+An agent trajectory (e.g., from SWE-Gym) consists of interleaved `system`, `user`, `assistant`, and `observation` turns inside a sandboxed environment with tools such as `bash` and a file editor, where repository unit tests determine final success [00:49](https://youtu.be/O3HSU0AoILc?t=49). Updating an agent via **model weights** complements context-window conditioning and external memory/skills [01:55](https://youtu.be/O3HSU0AoILc?t=115):
+
+| Update Mechanism | Pros | Cons |
+| :--- | :--- | :--- |
+| **Context Window** | High fidelity to recent interaction | Costly, noisy, does not decide what matters [02:04](https://youtu.be/O3HSU0AoILc?t=124) |
+| **External Artifacts** *(Memory / Skills)* | Inspectable, editable, retrievable, portable across models | Must be induced, selected, and maintained [02:14](https://youtu.be/O3HSU0AoILc?t=134) |
+| **Model Weights** *(SFT / RL)* | Faster inference, zero extra prompt tokens, broad behavior change [02:29](https://youtu.be/O3HSU0AoILc?t=149) | Expensive per training run, opaque, one-directional, model-specific [02:37](https://youtu.be/O3HSU0AoILc?t=157) |
+
+Training on trajectories teaches four things simultaneously: (1) how to emit valid tool calls for a specific harness, (2) how to sustain long multi-turn conversations, (3) what tool results look like so the model waits for observations instead of fabricating them, and (4) whatever incidental habits appear in the demonstrations (extra commentary, repeated commands, or a single problem-solving style) [03:25](https://youtu.be/O3HSU0AoILc?t=205).
+
+Modern frontier training stacks organize weight updates into a staged pipeline [04:11](https://youtu.be/O3HSU0AoILc?t=251), [05:34](https://youtu.be/O3HSU0AoILc?t=334) [MAI-Thinking-1, Fig. 12, p. 31]:
+
+```
+Pre-training ──▶ Mid-training ──▶ Cold-Start SFT ──▶ Domain Specialist RL ──▶ Consolidation SFT / On-Policy Distillation ──▶ Final RL
+ (fixed corpus)  (fixed corpus)   (fixed corpus)     (live rollouts + rewards)  (distill specialists into 1 model)          (lightweight)
+```
+
+* **Why SFT Remains Essential Before RL:** Running RL directly on a base model (as in **DeepSeek-R1-Zero**) produced unreadable, mixed-language outputs; adding a few thousand curated SFT examples in **DeepSeek-R1** established a coherent cold-start policy for subsequent RL [06:26](https://youtu.be/O3HSU0AoILc?t=386). Similarly, **Kimi** trains tool calling and long-horizon task completion during SFT before RL [06:17](https://youtu.be/O3HSU0AoILc?t=377), while **MAI-Thinking-1** uses SFT for **self-distillation** (recovering from numeric collapses, migrating from raw prompts to native chat format, and transferring progress to newer base checkpoints) and **specialist consolidation** across STEM, SWE/agentic, and helpfulness/safety RL teachers [MAI-Thinking-1, Sec. 3.1.4 & 3.5, pp. 34–35, 49].
+
+| Dimension | Supervised Fine-Tuning (SFT) | Reinforcement Learning (RL) |
+| :--- | :--- | :--- |
+| **Training Data** | Fixed corpus of recorded trajectories (stronger teacher or self) [05:06](https://youtu.be/O3HSU0AoILc?t=306), [07:23](https://youtu.be/O3HSU0AoILc?t=443) | Model's own live rollouts scored by a verifier or reward model [05:14](https://youtu.be/O3HSU0AoILc?t=314), [07:49](https://youtu.be/O3HSU0AoILc?t=469) |
+| **Supervision Signal** | Dense: one target token at every assistant position [07:34](https://youtu.be/O3HSU0AoILc?t=454) | Sparse: one scalar reward per long multi-turn rollout [07:57](https://youtu.be/O3HSU0AoILc?t=477) |
+| **Infrastructure** | Trajectories + GPUs [07:37](https://youtu.be/O3HSU0AoILc?t=457) | Live environment, isolated sandboxes, checkable rewards [08:04](https://youtu.be/O3HSU0AoILc?t=484) |
+| **Core Strength** | Learning tool schemas, formats, and general agentic capabilities across long horizons [07:41](https://youtu.be/O3HSU0AoILc?t=461), [53:18](https://youtu.be/O3HSU0AoILc?t=3198) | Sharpening behaviors the model already attempts; domain-specific reasoning climbs [08:12](https://youtu.be/O3HSU0AoILc?t=492), [53:23](https://youtu.be/O3HSU0AoILc?t=3203) |
+| **Primary Limitation** | Bounded by teacher ceiling; copies wrong or narrow demonstrations [07:44](https://youtu.be/O3HSU0AoILc?t=464), [56:15](https://youtu.be/O3HSU0AoILc?t=3375) | Fails if cold-start policy is too weak to achieve non-zero reward [08:19](https://youtu.be/O3HSU0AoILc?t=499) |
+
+### 2. Trajectory Serialization, Loss Masking & Reasoning Balance
+To train a language model on a multi-turn trajectory, a **chat template** renders the structured roles (`system`, `user`, `assistant`, `observation`) into a single flat token sequence delimited by model-specific special tokens (e.g., Qwen's `<|im_start|>`, `<|im_end|>`, `<tool_call>`) [08:35](https://youtu.be/O3HSU0AoILc?t=515). Once rendered and tokenized, the trainer discards role metadata and sees only the token sequence $x_{1:T}$ and a binary per-token loss mask $m_{1:T} \in \{0, 1\}^T$ [12:54](https://youtu.be/O3HSU0AoILc?t=774), [13:32](https://youtu.be/O3HSU0AoILc?t=812).
+
+Agentic SFT is **imitation learning with teacher forcing** minimizing masked token-level cross-entropy loss [10:20](https://youtu.be/O3HSU0AoILc?t=620), [63:27](https://youtu.be/O3HSU0AoILc?t=3807), [64:20](https://youtu.be/O3HSU0AoILc?t=3860):
+
+$$
+\mathcal{L}_{\text{SFT}}(\theta) = -\frac{\sum_{t=1}^{T} m_t \log p_\theta(x_t \mid x_{\lt t})}{\sum_{t=1}^{T} m_t}
+$$
+
+* **Exact Mask Boundaries:** Standard agentic SFT sets $m_t = 0$ on `system`, `user`, `observation`, and assistant role-header tokens (treating them strictly as conditioning context), and sets $m_t = 1$ on assistant message content **plus the end-of-turn / stop token** [09:54](https://youtu.be/O3HSU0AoILc?t=594), [15:54](https://youtu.be/O3HSU0AoILc?t=954). Leaving the stop token unmasked is essential so the model learns when to yield control; in templates like Kimi's, separate special tokens distinguish ending a message, ending a tool call, and finishing the task [16:25](https://youtu.be/O3HSU0AoILc?t=985). Frameworks like **LLaMA-Factory** expose explicit switches such as `train_on_prompt`, `mask_history`, and sequence cutoff length [13:47](https://youtu.be/O3HSU0AoILc?t=827).
+* **Open Question — Supervising on Observations:** Masking observations is the standard default because the environment produces tool outputs, and single-turn instruction-tuning findings where unmasking prompts helped (long prompts, short answers, small datasets) invert all three properties of agent trajectories [11:18](https://youtu.be/O3HSU0AoILc?t=678), [21:27](https://youtu.be/O3HSU0AoILc?t=1287). However, experimental work such as Meta's **Computational World Model** trains on code-execution outputs to build internal execution-semantics world models—improving planning on aligned tasks at the risk of consuming capacity on smaller models [12:03](https://youtu.be/O3HSU0AoILc?t=723).
+* **Reasoning Blocks & Balanced SFT:** Long chain-of-thought (CoT) reasoning blocks introduce two masking decisions: whether reasoning remains in multi-turn context and whether it carries loss [17:02](https://youtu.be/O3HSU0AoILc?t=1022). For example, **Nemotron-3-Ultra** retains budget-truncated reasoning in context while masking the artificial cutoff from the loss [17:52](https://youtu.be/O3HSU0AoILc?t=1072). Because verbose reasoning traces vastly outnumber short tool-call tokens, unweighted token loss can let reasoning drown out execution correctness; **Balanced SFT** reweights reasoning vs. tool-call tokens so agents learn both planning and reliable multi-turn execution [18:27](https://youtu.be/O3HSU0AoILc?t=1107).
+* **Sample-Weight vs. Token-Weight Skew:** Balancing an SFT mixture by trajectory count does *not* balance it by gradient-carrying tokens because reasoning/coding trajectories are far longer than chat responses [20:00](https://youtu.be/O3HSU0AoILc?t=1200) [MAI-Thinking-1, Table 10, p. 49]:
+
+| Capability (MAI-Thinking-1 Consolidation SFT) | Sample Weight | Token Weight |
+| :--- | :---: | :---: |
+| **STEM and Coding** | 56% | 89% |
+| **Agentic Capability** | 11% | 9% |
+| **General Helpfulness and Safety** | 33% | 2% |
+
+### 3. Trajectory Sourcing, Filtering, Teacher Selection & Scaling
+Agent SFT data generation falls into a $2 \times 2$ taxonomy based on **who runs the task** and **whether runs are verifier-filtered** [22:32](https://youtu.be/O3HSU0AoILc?t=1352):
+
+| Trajectory Generator | Keep All Runs | Keep Verifier-Passed Runs Only |
+| :--- | :--- | :--- |
+| **Stronger Teacher Model** | Plain distillation [23:15](https://youtu.be/O3HSU0AoILc?t=1395) | **Rejection-sampled distillation** *(dominant open agent SFT: SWE-Gym, Nemotron, Open-Source Agent)* [23:20](https://youtu.be/O3HSU0AoILc?t=1400), [24:04](https://youtu.be/O3HSU0AoILc?t=1444) |
+| **Self (Target Model)** | Unfiltered self-SFT *(MAI ablation found similar results to pass-only, though MAI ultimately kept passing traces)* [23:37](https://youtu.be/O3HSU0AoILc?t=1417) [MAI-Thinking-1, p. 35] | **Expert Iteration / Self-Distillation** *(iterative generate–verify–SFT loop; MAI-Thinking-1 Sec. 3.1.4)* [23:50](https://youtu.be/O3HSU0AoILc?t=1430), [24:27](https://youtu.be/O3HSU0AoILc?t=1467) |
+
+Empirical lessons from **SWE-Gym**, **Open-Source Agent**, and **MAI-Thinking-1**:
+* **Passing Traces Still Contain Bad Habits:** Unit tests only validate the final repository state; a passing trajectory may thrash in an edit-test loop or leave debug `print` statements in the patch, and SFT cross-entropy imitates every intermediate action indiscriminately [26:12](https://youtu.be/O3HSU0AoILc?t=1572).
+* **Length / Turn-Count Filtering:** In Open-Source Agent ablations, simply dropping trajectories with fewer than 5 turns yielded the best average gain—even though it occasionally discards clean 4-turn fixes and retains messy 14-turn runs—because very short traces either failed prematurely or solved the issue in one shot without demonstrating error recovery [27:26](https://youtu.be/O3HSU0AoILc?t=1646).
+* **Clean Fixes vs. Error Recovery:** Comparing (A) a clean 4-turn fix, (B) a longer trajectory with a failed edit followed by test-driven recovery, and (C) 11 no-op turns: (C) teaches aimless looping and should be dropped, while mixing (A) and (B) teaches both first-try precision and error recovery without over-teaching mistakes [34:07](https://youtu.be/O3HSU0AoILc?t=2047), [59:15](https://youtu.be/O3HSU0AoILc?t=3555).
+* **Strongest Benchmark Model $\neq$ Best SFT Teacher:** Open-Source Agent found that the top-ranked model at the time (**GPT-5.3-Codex**) was actually the *worst* SFT teacher—yielding smaller gains or regressions—likely due to incompatible reasoning/solution styles relative to the student. Testing multiple candidate teachers empirically on the student is far more reliable than picking by leaderboard rank [29:10](https://youtu.be/O3HSU0AoILc?t=1750).
+* **Task Diversity Beats Repeated Rollouts:** Scaling trajectory count on a fixed task set improves resolution rates (saturating earlier on smaller models) [25:07](https://youtu.be/O3HSU0AoILc?t=1507), but upsampling extra rollouts from the *same* tasks plateaus or drops, whereas adding *new tasks* via synthetic augmentation keeps climbing [32:45](https://youtu.be/O3HSU0AoILc?t=1965). MAI-Thinking-1 independently confirms that for a fixed token budget, **prompt diversity** outperforms multiple traces per prompt, simple random sampling beats shortest-trace/heuristic filtering, and sampling traces across **multiple later RL checkpoints** (rather than early checkpoints or only the final checkpoint) maximizes diversity for subsequent RL [MAI-Thinking-1, pp. 35–36].
+* **Task-Source Selection:** Source-to-benchmark alignment dominates SFT outcomes (e.g., SWE-Smith drives large gains on SWE-bench Verified but much less on Terminal-Bench); mixing **4–8** complementary sources is an empirical sweet spot before broader unfocused mixing stops helping [31:16](https://youtu.be/O3HSU0AoILc?t=1876).
+
+### 4. Standardizing Multi-Source Agent Data: Agent Data Protocol (ADP)
+Public agent datasets use incompatible schemas (e.g., **GoBrowse** records accessibility trees while **Mind2Web** records raw HTML), creating an $M \times N$ engineering burden when combining $M$ datasets to train $N$ distinct agent harnesses [37:50](https://youtu.be/O3HSU0AoILc?t=2270). **Agent Data Protocol (ADP)** introduces a canonical intermediate representation that reduces conversion complexity from $O(M \times N)$ to $O(M + N)$ [39:13](https://youtu.be/O3HSU0AoILc?t=2353):
+
+```
+[GoBrowse (a11y tree)] ──┐                        ┌──▶ [OpenHands Format]
+[Mind2Web (HTML)]      ──┼──▶ [Canonical ADP IR] ─┼──▶ [Claude Code / SWE-Agent]
+[SWE / Tool Datasets]  ──┘   (preserves raw obs)  └──▶ [Custom Harness]
+```
+
+* ADP preserves multimodal/structural observation variants (e.g., storing both HTML and accessibility trees) so downstream adapters choose the exact representation, system prompt, and long-context policy needed by the target harness, followed by automated verification that tool calls parse cleanly, match function schemas, and terminate properly [39:51](https://youtu.be/O3HSU0AoILc?t=2391), [40:36](https://youtu.be/O3HSU0AoILc?t=2436).
+* **Cross-Domain Positive Transfer:** Holding the model, harness, and evaluation fixed, training on a diverse multi-source ADP mixture outperformed matching single-domain SFT *even on each domain's own benchmark* [41:23](https://youtu.be/O3HSU0AoILc?t=2483).
+
+### 5. Production SFT Engineering: Recipes, MoE Routing, Packing & Template Drift
+Production agentic SFT runs full-parameter fine-tuning at long context lengths (though LoRA remains viable under tight compute budgets) [43:55](https://youtu.be/O3HSU0AoILc?t=2635), [58:22](https://youtu.be/O3HSU0AoILc?t=3502):
+
+| System | Sequence Length | Batch / Schedule & Key Recipe Choices |
+| :--- | :---: | :--- |
+| **Nemotron-3-Ultra** | 294K packed | Batch size 64, decaying LR; masks artificial budget-truncated reasoning cutoffs; open post-training data, checkpoints, and recipe [17:52](https://youtu.be/O3HSU0AoILc?t=1072), [42:57](https://youtu.be/O3HSU0AoILc?t=2577), [48:20](https://youtu.be/O3HSU0AoILc?t=2900) |
+| **MAI-Thinking-1 (Self-Distillation & Consolidation SFT)** | 128K packed | Global batch 2,048, AdamW (wd $0.001$), cosine LR $1.7 \times 10^{-5} \rightarrow 5.2 \times 10^{-6}$ (2% warmup) for self-distillation ($\mathcal{O}(1\text{M})$ traces + mid-training data to preserve long-context); Consolidation SFT runs 4 epochs with LR $1 \times 10^{-5}$ decaying $2\times$; high **dropout 0.15** [43:14](https://youtu.be/O3HSU0AoILc?t=2594) [MAI-Thinking-1, pp. 35–37, 49] |
+| **K2 Horizon** | 512K | 3-stage SFT with LR decay on high-quality subsets, recurrent SFT rounds after RL, plus open W&B loss curves, data, and intermediate checkpoints [43:33](https://youtu.be/O3HSU0AoILc?t=2613), [47:14](https://youtu.be/O3HSU0AoILc?t=2834), [57:48](https://youtu.be/O3HSU0AoILc?t=3468) |
+
+Three critical systems failure modes distinguish production agent SFT from toy fine-tuning:
+1. **MoE Expert Routing Collapse:** Fine-tuning sparse MoE models on narrow agentic trajectories causes a few experts to absorb nearly all tokens [44:16](https://youtu.be/O3HSU0AoILc?t=2656). **MAI-Thinking-1** counters this by setting the MoE load-balancing loss coefficient **$1000\times$ higher during SFT ($1 \times 10^{-2}$) than during RL ($1 \times 10^{-5}$)** alongside **dropout = 0.15**—preserving balanced routing and high policy entropy into subsequent RL without destabilizing RL updates [44:59](https://youtu.be/O3HSU0AoILc?t=2699) [MAI-Thinking-1, p. 37].
+2. **Whole-Conversation Best-Fit Packing (Nemotron):** Rather than concatenating and splitting/truncating trajectories at fixed chunk boundaries (which induces hallucination from missing prefixes), assign each full conversation to the pack whose remaining capacity it fits most tightly, keep identical problems out of the same pack, and shuffle packs [45:33](https://youtu.be/O3HSU0AoILc?t=2733).
+3. **Template Drift & Broken Prefix Invariance:** Training and serving chat templates must match down to exact whitespace [46:21](https://youtu.be/O3HSU0AoILc?t=2781). A subtle, fatal bug inside multi-turn tool loops occurs when a conditional thinking-block rule alters how an earlier assistant turn renders once a subsequent tool message is appended—breaking strict prefix invariance between turns [46:39](https://youtu.be/O3HSU0AoILc?t=2799).
+
+### 6. Exposure Bias, Evaluation Rigor & SFT-to-RL Handoff
+* **Teacher Forcing vs. Deployment (Exposure Bias):** SFT scores one action at a time conditioned on the *recorded* prefix, whereas at deployment the agent conditions on its *own* previous actions [48:50](https://youtu.be/O3HSU0AoILc?t=2930), [50:06](https://youtu.be/O3HSU0AoILc?t=3006). A single off-trajectory edit triggers a novel test failure never seen in the SFT corpus, where low training loss promises nothing about recovery behavior [49:13](https://youtu.be/O3HSU0AoILc?t=2953), [50:14](https://youtu.be/O3HSU0AoILc?t=3014).
+* **Selecting SFT Checkpoints for RL Readiness:** Neither RL-from-base (barely moves / unreadable) nor SFT-alone (teacher-capped) matches SFT + RL [53:55](https://youtu.be/O3HSU0AoILc?t=3235). Over-training SFT—or using far more than $\mathcal{O}(1\text{M})$ traces during self-distillation—narrows the policy's output distribution and starves RL exploration [MAI-Thinking-1, p. 35]. Therefore, the optimal recipe picks an SFT checkpoint deliberately tuned for **downstream RL climbability** (preserving entropy and generalization) rather than maximizing standalone SFT benchmark score [53:01](https://youtu.be/O3HSU0AoILc?t=3181), [54:17](https://youtu.be/O3HSU0AoILc?t=3257).
+
+## Data Science & Engineering Takeaways
+* **When to Use Agentic SFT:**
+  * Use SFT as a **cold-start stage before RL** to teach tool schemas, chat/stop tokens, and long-horizon general agentic competence [06:26](https://youtu.be/O3HSU0AoILc?t=386), [53:18](https://youtu.be/O3HSU0AoILc?t=3198).
+  * Use **rejection-sampled distillation** when a stronger teacher model and verifiable environment (e.g., unit tests) exist [24:04](https://youtu.be/O3HSU0AoILc?t=1444).
+  * Use **self-distillation / consolidation SFT** when resetting RL numerics after collapse, upgrading base checkpoints, switching chat formats, or merging parallel domain-specialist RL teachers into one unified model [MAI-Thinking-1, Sec. 3.1.4 & 3.5, pp. 34–35, 49].
+* **When NOT to Rely on SFT Alone:**
+  * Do **not** expect SFT to surpass the teacher ceiling when no stronger model exists—switch to RL / expert iteration on verifiable rollouts [55:14](https://youtu.be/O3HSU0AoILc?t=3314), [56:15](https://youtu.be/O3HSU0AoILc?t=3375).
+  * Do **not** over-train SFT on massive duplicate/narrow datasets before RL, as policy narrowing harms downstream RL exploration [32:57](https://youtu.be/O3HSU0AoILc?t=1977) [MAI-Thinking-1, p. 35].
+  * Do **not** use SFT when rapid, inspectable, model-portable iteration is required—prefer external skills/memory instead [02:14](https://youtu.be/O3HSU0AoILc?t=134), [03:00](https://youtu.be/O3HSU0AoILc?t=180).
+* **Critical Failure Modes & Gotchas:**
+  * *Masking & template bugs:* Masking out end-of-turn tokens prevents clean stopping; whitespace or conditional-thinking template drift breaks multi-turn prefix invariance [16:25](https://youtu.be/O3HSU0AoILc?t=985), [46:21](https://youtu.be/O3HSU0AoILc?t=2781).
+  * *Token-share domination:* Long STEM/CoT traces can consume ~89% of loss tokens even at ~56% sample weight—monitor both sample and token distributions, and rebalance reasoning vs. tool-call loss [19:10](https://youtu.be/O3HSU0AoILc?t=1150), [20:36](https://youtu.be/O3HSU0AoILc?t=1236) [MAI-Thinking-1, Table 10, p. 49].
+  * *Harness overfitting & teacher mismatch:* Collecting trajectories from a single harness (e.g., OpenHands) fails to transfer to other harnesses (Claude Code / Codex); top leaderboard models (e.g., GPT-5.3-Codex) can underperform as teachers [29:31](https://youtu.be/O3HSU0AoILc?t=1771), [51:32](https://youtu.be/O3HSU0AoILc?t=3092).
+  * *MoE collapse & long-context forgetting:* Narrow SFT collapses MoE expert routing (fix with strong load-balancing loss $10^{-2}$ and dropout $0.15$) and erodes mid-trained long-context ability (fix by mixing mid-training data during self-distillation) [44:31](https://youtu.be/O3HSU0AoILc?t=2671) [MAI-Thinking-1, pp. 36–37].
+  * *Conversation truncation:* Splitting or truncating trajectories mid-conversation induces hallucination—use best-fit whole-conversation packing [45:38](https://youtu.be/O3HSU0AoILc?t=2738).
+* **Evaluation Criteria & Pre-Flight Checklist:**
+  1. **20-example overfit sanity check:** Confirm loss drops near zero before full training; otherwise debug masking/template bugs upstream [50:43](https://youtu.be/O3HSU0AoILc?t=3043).
+  2. **Live harness execution with verifiable outcomes:** Never substitute training loss for interactive rollout evaluation due to exposure bias [49:57](https://youtu.be/O3HSU0AoILc?t=2997), [50:58](https://youtu.be/O3HSU0AoILc?t=3058).
+  3. **Leakage-free splits & harness transparency:** Keep all trajectories of a task on one side, split by repository when claiming cross-repo generalization, and verify published baselines aren't best-of-$N$ harnesses [51:06](https://youtu.be/O3HSU0AoILc?t=3066).
+  4. **Out-of-domain regression tracking:** Measure non-target capabilities alongside the primary benchmark to detect catastrophic forgetting or mixture skew [52:07](https://youtu.be/O3HSU0AoILc?t=3127).
+
+## Key Readings & References
+* [Yueqi Song](https://yueqis.github.io/) — Guest lecturer (CMU) and co-author of **Agent Data Protocol (ADP)**, presenting agentic SFT masking, trajectory filtering, cross-domain multi-source mixtures, and SFT-to-RL handoff [00:00](https://youtu.be/O3HSU0AoILc?t=0), [37:33](https://youtu.be/O3HSU0AoILc?t=2253).
+* [MAI-Thinking-1: Building a Hill-Climbing Machine](https://microsoft.ai/pdf/mai-thinking-1.pdf) — Microsoft AI technical report detailing self-distillation SFT ($\mathcal{O}(1\text{M})$ traces, prompt diversity, multi-checkpoint sampling, dropout $0.15$, $1000\times$ higher MoE load balancing during SFT vs. RL) and Consolidation SFT across STEM, agentic, and helpfulness/safety specialist teachers (Table 10 sample vs. token weights) [20:00](https://youtu.be/O3HSU0AoILc?t=1200), [43:14](https://youtu.be/O3HSU0AoILc?t=2594), [44:59](https://youtu.be/O3HSU0AoILc?t=2699) [MAI-Thinking-1, Sec. 3.1.4–3.1.5 & 3.5, pp. 34–37, 49].
+
+
+---
+
+<!-- source: courses/cmu-11768/lectures/09_training_2_reinforcement_learning_basics.md -->
+
+# L09: Training 2: Reinforcement Learning Basics
+
+## Executive Summary
+Supervised Fine-Tuning (SFT) trains agents to imitate fixed demonstrations via maximum likelihood, leaving three structural gaps: **task mismatch** (token likelihood is not task success), **data mismatch** (inability to learn from suboptimal or failed traces), and **exposure bias** (distribution shift when the model must recover from its own errors at inference time). **Reinforcement Learning (RL)** resolves all three by letting the agent generate on-policy rollouts in a live environment and optimizing expected scalar reward directly through **policy gradient** estimators such as REINFORCE. Because vanilla policy gradients suffer from high variance and zero signal on binary-reward failures, modern agentic RL relies on **baseline subtraction** and **advantage estimation**—culminating in **GRPO** and **Dr. GRPO**, which eliminate the expensive separate critic network by estimating per-instance baselines directly from groups of rollouts while avoiding length and difficulty biases.
+
+## Core Concepts, Diagrams & Architecture
+
+### 1. From Supervised Fine-Tuning to Reinforcement Learning
+In Supervised Fine-Tuning (SFT), given a dataset of demonstrations $\mathcal{D} = \{(x^{(i)}, y^{(i)})\}_{i=1}^N$ (or multi-turn trajectories with target actions $a_t^*$), the model maximizes log-likelihood over demonstrated actions conditioned on the ground-truth history $h_t$ [06:14](https://youtu.be/paAcPaaYZGM?t=374) [Slide 3]:
+
+$$
+\mathcal{L}_{\text{SFT}}(y_{1:T} \mid x) = -\sum_{t=1}^{T} \log p_\theta(y_t \mid y_{<t}, x)
+$$
+
+To illustrate why SFT falls short for sequential decision-making, the lecture introduces a running sandbox task called **Number Search** [02:32](https://youtu.be/paAcPaaYZGM?t=152):
+* **Setup:** A hidden integer $n^* \in \{1, \dots, 16\}$ is held by the environment; the agent gets up to **4 guesses**. After each guess, the environment returns `correct` (terminating with reward $R = 1$), `higher`, or `lower`; exhausting all 4 guesses yields $R = 0$ [02:51](https://youtu.be/paAcPaaYZGM?t=171).
+* **Optimal Policy:** Information-theoretic binary search (analogous to Wordle [04:17](https://youtu.be/paAcPaaYZGM?t=257)) starts at `8` to halve the space—for hidden target `11`, `8 -> higher -> 12 -> lower -> 10 -> higher -> 11 -> correct` succeeds ($R=1$). Suboptimal starts like `4` can still recover and win ($R=1$), whereas poor policies like `16 -> ...` or linear scanning `1 -> 2 -> 3 -> 4` time out ($R=0$) [03:36](https://youtu.be/paAcPaaYZGM?t=216).
+
+SFT exhibits three fundamental failure modes on sequential agent tasks [07:40](https://youtu.be/paAcPaaYZGM?t=460) [Slides 4–7]:
+
+| SFT Problem | Mechanism & Failure Mode | Concrete Example | How RL Addresses It |
+| :--- | :--- | :--- | :--- |
+| **1. Task Mismatch** | Maximizing demonstration likelihood $\neq$ maximizing task success: (a) demonstrations cover only one of many valid solutions, and (b) SFT treats all non-demonstrated actions as equally wrong [07:50](https://youtu.be/paAcPaaYZGM?t=470) [Slide 4]. | After `8 -> higher`, guessing `12` is demonstrated, `11` is also valid, and `3` is disastrous—yet SFT assigns identical loss to preferring `3` over `11` [08:56](https://youtu.be/paAcPaaYZGM?t=536). | Optimizes expected task reward $J(\theta)$ directly via verifiable or preference rewards [14:38](https://youtu.be/paAcPaaYZGM?t=878) [Slide 10]. |
+| **2. Data Mismatch** | Real corpora contain buggy/toxic outputs, task-specific reasoning traces are scarce, and SFT cannot extract negative learning signal from failed or suboptimal trajectories [09:49](https://youtu.be/paAcPaaYZGM?t=589) [Slide 5]. | A timed-out `1 -> 2 -> 3 -> 4` trace cannot be fed to SFT without teaching bad behavior [10:16](https://youtu.be/paAcPaaYZGM?t=616). | Learns from **any** trajectory whose reward can be evaluated, downweighting failures via advantages [14:56](https://youtu.be/paAcPaaYZGM?t=896) [Slide 12]. |
+| **3. Exposure Bias** | Trained via teacher forcing on fixed prefixes, but evaluated autoregressively on its own past actions; one out-of-distribution mistake derails calibration [10:42](https://youtu.be/paAcPaaYZGM?t=642) [Slides 6–7]. | Clicking the wrong page during online shopping or guessing below `8` after `higher` puts the model in an unseen history [11:34](https://youtu.be/paAcPaaYZGM?t=694). | **On-policy** training lets the model generate its own trajectories, experience its own mistakes, and learn error recovery—fixing repetition/looping failures [12:15](https://youtu.be/paAcPaaYZGM?t=735), [15:46](https://youtu.be/paAcPaaYZGM?t=946) [Slide 11]. |
+
+### 2. Formalizing Agentic RL: MDPs, POMDPs, Trajectories & Expected Return
+In RL, an agent parameterized by a policy $\pi_\theta$ interacts cyclically with an environment to maximize cumulative scalar reward [16:25](https://youtu.be/paAcPaaYZGM?t=985) [Slides 14–15]:
+
+```
+               action a_t ~ π_θ(· | h_t)
+         ┌───────────────────────────────────┐
+         │                                   ▼
+   ┌───────────┐                      ┌─────────────┐
+   │   Agent   │                      │ Environment │
+   │   (π_θ)   │                      │   (E, R)    │
+   └───────────┘                      └─────────────┘
+         ▲                                   │
+         └───────────────────────────────────┘
+            observation o_{t+1}, reward r_{t+1}
+```
+
+#### MDP vs. POMDP Formalism
+* **Markov Decision Process (MDP):** Defined by tuple $(\mathcal{S}, \mathcal{A}, E, R)$ with state space $\mathcal{S}$, action space $\mathcal{A}$, transition dynamics $E(s_{t+1} \mid s_t, a_t)$, reward function $R(s_t, a_t) \to \mathbb{R}$, and policy $\pi(a_t \mid s_t)$ [Slide 19].
+* **Partially Observed MDP (POMDP):** Realistic agent environments hide private state $s_t^E$ (e.g., the secret number in Number Search or the backend database on a shopping site), exposing only partial observations $o_t$ [17:56](https://youtu.be/paAcPaaYZGM?t=1076), [23:19](https://youtu.be/paAcPaaYZGM?t=1399) [Slide 23]. The agent therefore conditions its policy $\pi_\theta(a_t \mid h_t)$ on the full interaction **history** $h_t = (o_0, a_0, r_1, o_1, \dots, o_t)$ (or an agent state summary $s_t = f(h_t)$) [19:16](https://youtu.be/paAcPaaYZGM?t=1156) [Slide 23].
+
+| Domain | Task Instance | Hidden State vs. Observation $o_t$ | Action $a_t$ | Reward $r_t$ |
+| :--- | :--- | :--- | :--- | :--- |
+| **Text / Math RLVR** | Problem prompt $x$ | Prompt + generated tokens so far $(x, y_{<t})$ | Next token $y_t$ | Terminal $0/1$ correctness verifier or judge score [17:26](https://youtu.be/paAcPaaYZGM?t=1046) [Slides 18, 24] |
+| **Coding (SWE-bench)** | Repo + issue | Full codebase / test harness vs. tool output | Shell / file-edit calls | $1$ if all unit tests pass ($0$ else), or pass fraction [05:31](https://youtu.be/paAcPaaYZGM?t=331) |
+| **Web Agent** | Instruction + site | Backend DB (hidden) vs. current webpage DOM | Click, type, scroll | Subtask completion count (dense) or final success [17:47](https://youtu.be/paAcPaaYZGM?t=1067) |
+| **Number Search** | Secret $n^* \in [1, 16]$ | $n^*$ (hidden; all tasks look identical at $t=0$) vs. `higher`/`lower`/`correct` | Integer guess | Terminal $1$ if correct within 4 turns, else $0$ [18:25](https://youtu.be/paAcPaaYZGM?t=1105) |
+| **Atari / Robotics** | Game / physical task | Game screen / camera images & joint angles | Controller buttons / joint torques | Game score / balance or target reaching [Slides 16–17, 22] |
+
+#### Trajectory Distribution & Expected Return Objective
+A complete **trajectory** (episode) $\tau = (o_0, a_0, r_1, o_1, \dots, a_{T-1}, o_T, r_T)$ has total return $R(\tau) = \sum_{t=1}^T r_t$ [20:24](https://youtu.be/paAcPaaYZGM?t=1224) [Slide 20]. By the chain rule, its probability factors into unknown environment dynamics multiplied by known policy probabilities [20:49](https://youtu.be/paAcPaaYZGM?t=1249) [Slide 49]:
+
+$$
+P_\theta(\tau \mid x) = P(o_0 \mid x) \prod_{t=0}^{T-1} \pi_\theta(a_t \mid h_t) \, P(o_{t+1}, r_{t+1} \mid h_t, a_t, x)
+$$
+
+Crucially, RL does **not** require knowing the environment transition distribution $P(o_{t+1}, r_{t+1} \mid \cdot)$; executing actions in the environment samples from it directly—which makes RL broadly applicable but compute-intensive because learning requires live trial-and-error [21:43](https://youtu.be/paAcPaaYZGM?t=1303). The RL objective is to maximize **expected return** $J(\theta)$ [24:01](https://youtu.be/paAcPaaYZGM?t=1441) [Slides 20, 28]:
+
+$$
+J(\theta) = \mathbb{E}_{\tau \sim P_\theta(\tau)}[R(\tau)] = \sum_{\tau} P_\theta(\tau)\, R(\tau)
+$$
+
+* **Probability Mass Shifting Intuition:** If a simplified Number Search policy places mass $0.3$ and $0.2$ on two winning trajectories ($R=1$) and $0.25$ each on two failing trajectories ($R=0$), then $J(\theta) = 0.5$; RL shifts probability mass off the zero-reward trajectories onto the unit-reward trajectories [25:29](https://youtu.be/paAcPaaYZGM?t=1529).
+* **Taxonomy of RL Algorithms [Slide 25]:** **Policy-based** methods optimize $\pi_\theta(a_t \mid s_t)$ directly (the focus of L09); **value-based** methods learn expected future returns $v_\phi(s_t) = \mathbb{E}[\sum_{t'=t+1}^T r_{t'}]$; **model-based** methods learn a dynamics model $e_\psi(r_{t+1}, s_{t+1} \mid s_t, a_t)$. Modern policy gradients often pair a policy with a value function (or rollout baseline) to stabilize updates.
+
+### 3. Expert Iteration & Reinforced Self-Training (ReST / ReST-EM)
+Before introducing true policy gradients, **Expert Iteration**—specifically **ReST** (*Reinforced Self-Training*; Gulcehre et al., 2023) and **ReST-EM** (Singh et al., 2024)—bridges SFT and RL by alternating two Expectation-Maximization–like steps [26:56](https://youtu.be/paAcPaaYZGM?t=1616):
+1. **Generate & Filter (E-step):** Sample trajectories from the current policy $\pi_\theta$, score each in the environment, and retain only those above a reward threshold (for binary RLVR rewards, keep $R(\tau) = 1$ and discard $R(\tau) = 0$) [27:55](https://youtu.be/paAcPaaYZGM?t=1675), [28:45](https://youtu.be/paAcPaaYZGM?t=1725).
+2. **Improve via SFT (M-step):** Aggregate the retained winning trajectories into a growing dataset and run standard SFT (maximizing $\sum \log \pi_\theta(a_t \mid h_t)$) for one or more epochs, then repeat [28:01](https://youtu.be/paAcPaaYZGM?t=1681).
+
+* **ReST vs. Self-Distillation:** Unlike unfiltered self-distillation (which trains on all model outputs), ReST uses environment rewards to filter and *reinforce* only successful behaviors [30:13](https://youtu.be/paAcPaaYZGM?t=1813).
+* **The Zero-Reward Cold-Start Problem:** If the initial policy is too weak to produce *any* $R=1$ trajectories, both ReST and RL stall [30:54](https://youtu.be/paAcPaaYZGM?t=1854). Three standard remedies are: (1) **cold-start SFT** on reasoning/agent demonstrations before RL (as in DeepSeek-R1) [31:23](https://youtu.be/paAcPaaYZGM?t=1883), (2) **curriculum learning** starting on easier instances with non-zero pass rates [31:41](https://youtu.be/paAcPaaYZGM?t=1901), and (3) **intermediate / shaped rewards** for useful sub-goals such as locating the right repository file [31:53](https://youtu.be/paAcPaaYZGM?t=1913).
+
+### 4. Policy Gradient & REINFORCE (Score Function Estimator)
+We cannot optimize $J(\theta) = \mathbb{E}_{\tau \sim P_\theta}[R(\tau)]$ via direct backpropagation through $R(\tau)$ for two reasons: (1) discrete action sampling has zero derivative with respect to $\theta$ almost everywhere, and (2) the environment and reward evaluator are non-differentiable black boxes [32:30](https://youtu.be/paAcPaaYZGM?t=1950) [Slide 28].
+
+#### The Log-Derivative (Score Function) Trick
+**REINFORCE** (Williams, 1992) differentiates the expectation analytically using the identity $\nabla_\theta \log P_\theta(\tau) = \frac{\nabla_\theta P_\theta(\tau)}{P_\theta(\tau)}$ [33:34](https://youtu.be/paAcPaaYZGM?t=2014), [35:41](https://youtu.be/paAcPaaYZGM?t=2141) [Slides 29, 48]:
+
+$$
+\nabla_\theta J(\theta) = \nabla_\theta \sum_\tau P_\theta(\tau) R(\tau) = \sum_\tau P_\theta(\tau) \frac{\nabla_\theta P_\theta(\tau)}{P_\theta(\tau)} R(\tau) = \sum_\tau P_\theta(\tau)\, \nabla_\theta \log P_\theta(\tau)\, R(\tau) = \mathbb{E}_{\tau \sim P_\theta}\!\left[ R(\tau)\, \nabla_\theta \log P_\theta(\tau) \right]
+$$
+
+#### Cancellation of Environment Dynamics & Token-Level Implementation
+Taking the log of the factorized trajectory probability turns the product into a sum; differentiating with respect to $\theta$ eliminates the initial state and environment transition terms completely because they do not depend on $\theta$ [39:50](https://youtu.be/paAcPaaYZGM?t=2390) [Slide 49]:
+
+$$
+\nabla_\theta \log P_\theta(\tau) = \nabla_\theta \left[ \log P(o_0) + \sum_{t=0}^{T-1} \log \pi_\theta(a_t \mid h_t) + \sum_{t=0}^{T-1} \log P(o_{t+1}, r_{t+1} \mid h_t, a_t) \right] = \sum_{t=0}^{T-1} \nabla_\theta \log \pi_\theta(a_t \mid h_t)
+$$
+
+* **Monte Carlo Estimation:** Drawing $M$ on-policy trajectories $\{\tau^{(i)}\}_{i=1}^M$ from $\pi_\theta$ yields an unbiased gradient estimate $\hat{g} = \frac{1}{M} \sum_{i=1}^M R(\tau^{(i)}) \sum_t \nabla_\theta \log \pi_\theta(a_t^{(i)} \mid h_t^{(i)})$ [38:11](https://youtu.be/paAcPaaYZGM?t=2291).
+* **Multi-Token Actions & Loss Masking:** In LLM agents, a single tool call spans multiple tokens whose log-probabilities sum cleanly into $\log \pi_\theta(a_t \mid h_t)$ [40:33](https://youtu.be/paAcPaaYZGM?t=2433). Crucially, the loss must apply a **binary token mask** so gradients flow *only* through model-generated tokens (blue) and **never** through prompt, scaffold, or environment-observation tokens (gray) [41:39](https://youtu.be/paAcPaaYZGM?t=2499), [43:13](https://youtu.be/paAcPaaYZGM?t=2593):
+
+$$
+\mathcal{L}_{\text{PG}}(\theta) = -\sum_{t \in \text{model tokens}} R(\tau)\, \log \pi_\theta(y_t \mid y_{<t})
+$$
+
+* **Practical Equivalence & Online vs. Offline:** Under standard autodiff, differentiating $\mathcal{L}_{\text{PG}}$ simply scales an SFT-style cross-entropy gradient on the model's *own* sampled tokens by $R(\tau)$ [42:43](https://youtu.be/paAcPaaYZGM?t=2563) [Slide 31]. With binary $0/1$ rewards, vanilla REINFORCE resembles ReST, except REINFORCE updates **strictly online** on fresh batches whereas ReST accumulates a large dataset for multi-epoch offline SFT [44:31](https://youtu.be/paAcPaaYZGM?t=2671).
+* **Reward-to-Go & Discounting:** When environments emit intermediate rewards $r_t$ rather than only terminal rewards, action $a_t$ cannot affect past rewards $r_{<t}$, so replacing total trajectory return $R(\tau)$ with the **reward-to-go** $R_t = \sum_{t'=t+1}^T r_{t'}$—or discounted return $R_t = \sum_{t'=t+1}^T \gamma^{t'-t-1} r_{t'}$ (e.g., $\gamma = 0.9$ decaying $+1$ backward across 6 steps as $1, 0.9, 0.81, 0.73, 0.66, 0.59$)—preserves unbiasedness while reducing variance [64:15](https://youtu.be/paAcPaaYZGM?t=3855) [Slides 30–31, 37, 50].
+
+### 5. Credit Assignment, Baselines & Variance Reduction
+Vanilla REINFORCE is rarely used out of the box because raw reward scaling has two severe pathologies [45:08](https://youtu.be/paAcPaaYZGM?t=2708):
+1. **Zero Gradient on Failures:** Under binary $0/1$ rewards, failed trajectories contribute $0 \times \nabla_\theta \log \pi_\theta = 0$—the agent never actively pushes down bad actions [45:44](https://youtu.be/paAcPaaYZGM?t=2744).
+2. **Lack of Relative Reference & High Variance:** Rewards must be judged relative to expected performance on that task. If a model solves an easy problem $95\%$ of the time, the $5\%$ rare failure should incur a strong negative update; conversely, getting $0.3$ on a hard theorem-proving prompt (expected $0.10$) is $+0.20$ *better* than expected, whereas getting $0.3$ on an easy summarization prompt (expected $0.75$) is $-0.45$ *worse* than expected [46:25](https://youtu.be/paAcPaaYZGM?t=2785) [Slide 38].
+
+#### Advantages & History-Dependent Baselines
+The **advantage function** measures how much better action $a_t$ is than the policy's average behavior from history $h_t$ [47:10](https://youtu.be/paAcPaaYZGM?t=2830):
+
+$$
+A^\pi(h_t, a_t) = Q^\pi(h_t, a_t) - V^\pi(h_t)
+$$
+
+* **Number Search Illustration:** Mid-game after `8 -> higher` and `12 -> lower`, valid candidates are $\{9, 10, 11\}$ with 2 guesses remaining [47:58](https://youtu.be/paAcPaaYZGM?t=2878). Depending on the policy, $V^\pi(h_t) \in [\frac{2}{3}, 1]$. Guessing `10` guarantees a win ($Q^\pi = 1$, positive advantage), whereas guessing `11` leaves two candidates with one guess left if wrong (negative advantage) [48:48](https://youtu.be/paAcPaaYZGM?t=2928).
+
+In practice, $Q^\pi$ is estimated by the sampled return $R_t$ and $V^\pi$ is approximated by a **baseline** $b(h_t)$, yielding the baseline-subtracted policy gradient estimator [50:31](https://youtu.be/paAcPaaYZGM?t=3031) [Slide 39]:
+
+$$
+\hat{g}_t = \bigl(R_t - b(h_t)\bigr)\, \nabla_\theta \log \pi_\theta(a_t \mid h_t)
+$$
+
+#### Unbiasedness Lemma for Baselines
+Subtracting *any* baseline $b(h_t)$ that depends only on the history $h_t$ (and **not** on the sampled action $a_t$) leaves the expected gradient completely **unbiased** [53:03](https://youtu.be/paAcPaaYZGM?t=3183):
+
+$$
+\mathbb{E}_{a_t \sim \pi_\theta(\cdot \mid h_t)}\!\left[ b(h_t)\, \nabla_\theta \log \pi_\theta(a_t \mid h_t) \right] = b(h_t) \sum_{a_t} \pi_\theta(a_t \mid h_t) \frac{\nabla_\theta \pi_\theta(a_t \mid h_t)}{\pi_\theta(a_t \mid h_t)} = b(h_t)\, \nabla_\theta \sum_{a_t} \pi_\theta(a_t \mid h_t) = b(h_t)\, \nabla_\theta (1) = 0
+$$
+
+#### Variance Reduction Walkthrough (Two-Arm Sigmoid Bandit)
+Consider a single-step policy with one parameter $\theta = -1.1$ and $P(A) = \sigma(\theta) = 0.25$ ($R=1$), $P(B) = 1 - \sigma(\theta) = 0.75$ ($R=0$) [55:34](https://youtu.be/paAcPaaYZGM?t=3334). Using $\nabla_\theta \log \sigma(\theta) = 1 - \sigma(\theta) = +0.75$ and $\nabla_\theta \log(1 - \sigma(\theta)) = -\sigma(\theta) = -0.25$, the true gradient is $\nabla_\theta J(\theta) = 0.25(0.75) + 0.75(0) = \mathbf{0.1875}$ [57:43](https://youtu.be/paAcPaaYZGM?t=3463):
+
+| Estimator | Sample $A$ ($p = 0.25$, $R = 1$) | Sample $B$ ($p = 0.75$, $R = 0$) | Expected Gradient $\mathbb{E}[\hat{g}]$ | Behavior |
+| :--- | :---: | :---: | :---: | :--- |
+| **No Baseline ($b = 0$)** | $(1 - 0)(+0.75) = +0.750$ | $(0 - 0)(-0.25) = 0.000$ | $0.1875$ | High variance: huge spike on $A$, zero learning on $B$ [59:01](https://youtu.be/paAcPaaYZGM?t=3541) |
+| **With Baseline ($b = 0.5$)** | $(1 - 0.5)(+0.75) = +0.375$ | $(0 - 0.5)(-0.25) = +0.125$ | $0.1875$ | **Lower variance**: both samples push $\theta$ in the correct positive direction near $0.1875$, converging much faster [59:38](https://youtu.be/paAcPaaYZGM?t=3578) |
+
+#### Spectrum of Advantage Estimators & Step-Size Control
+Different choices of baseline and step-size control yield distinct RL algorithms [51:01](https://youtu.be/paAcPaaYZGM?t=3061) [Slides 40–41]:
+* **Simple Baselines:** A fixed constant or running average of past rewards [51:17](https://youtu.be/paAcPaaYZGM?t=3077).
+* **Learned Critic / Value Network ($v_\phi(s_t)$):** Used in Actor-Critic and PPO (often sharing the policy backbone [75:28](https://youtu.be/paAcPaaYZGM?t=4528)), supporting Monte Carlo baseline $\hat{A}_t = R_t - v_\phi(s_t)$, **Temporal Difference (TD) residual** $\delta_t = r_t + \gamma v_\phi(s_{t+1}) - v_\phi(s_t)$, and **Generalized Advantage Estimation (GAE)** $\hat{A}_t = \sum_{l \ge 0} (\gamma \alpha)^l \delta_{t+l}^V$ [Slide 40]. However, maintaining a separate critic network is memory- and compute-intensive for large LLMs [51:39](https://youtu.be/paAcPaaYZGM?t=3099), [65:51](https://youtu.be/paAcPaaYZGM?t=3951).
+* **Step-Size Control (PPO Preview):** Because noisy policy gradients can destabilize training via oversized updates, **Proximal Policy Optimization (PPO)** (Schulman et al., 2017) bounds the probability ratio $\text{ratio}(x, y) = \frac{p_\theta(y \mid x)}{p_{\theta_{\text{old}}}(y \mid x)}$ inside a clipped surrogate objective [71:03](https://youtu.be/paAcPaaYZGM?t=4263) [Slide 41]:
+
+$$
+\mathcal{L}_{\text{PPO}} = \min\!\Bigl(\text{ratio}(x, y)\, A(x, y),\; \operatorname{clip}\bigl(\text{ratio}(x, y),\, 1 - \epsilon,\, 1 + \epsilon\bigr)\, A(x, y)\Bigr)
+$$
+
+### 6. Group Relative Policy Optimization (GRPO) & Dr. GRPO
+Introduced in **DeepSeekMath** (Shao et al., 2024) for compute-efficient LLM reasoning RL, **GRPO** eliminates the separate critic network by estimating the expected return baseline directly from a **group** of $G$ trajectories (typically $G \approx 8$) sampled from the current policy on the **same** task instance $x$ [64:55](https://youtu.be/paAcPaaYZGM?t=3895), [68:27](https://youtu.be/paAcPaaYZGM?t=4107) [Slide 46]:
+* **Within-Instance Grouping Rule:** If a batch contains multiple task instances, group means and advantages **must be computed strictly within each task instance**, never across different prompts—otherwise the baseline no longer estimates $V^\pi(x)$ for that specific problem [69:02](https://youtu.be/paAcPaaYZGM?t=4142). Because the baseline depends only on prompt $x$ and current policy rollouts, it remains unbiased [70:12](https://youtu.be/paAcPaaYZGM?t=4212).
+* **Original GRPO Advantage & Loss:** Centers each rollout's reward by the group mean and standardizes by the group standard deviation [66:52](https://youtu.be/paAcPaaYZGM?t=4012) (the full paper also adds PPO-style ratio clipping and KL regularization toward a reference policy, covered in L11 [70:58](https://youtu.be/paAcPaaYZGM?t=4258)):
+
+$$
+\hat{A}_i^{\text{GRPO}} = \frac{R(\tau_i) - \operatorname{mean}\!\bigl(\{R(\tau_j)\}_{j=1}^G\bigr)}{\operatorname{std}\!\bigl(\{R(\tau_j)\}_{j=1}^G\bigr)}
+$$
+
+#### Dr. GRPO ("Done Right" GRPO; Liu et al., 2025)
+Dr. GRPO identifies and fixes two systematic biases introduced by the original GRPO normalization terms [71:37](https://youtu.be/paAcPaaYZGM?t=4297):
+1. **Remove Standard-Deviation Division (Difficulty Bias):** Dividing by $\operatorname{std}(\{R(\tau_j)\})$ rescales every group to unit variance, erasing problem-difficulty weighting and inflating gradients on near-deterministic easy/hard prompts; Dr. GRPO instead uses pure mean-centered advantages [71:54](https://youtu.be/paAcPaaYZGM?t=4314):
+
+$$
+\hat{A}_i^{\text{Dr.GRPO}} = R(\tau_i) - \operatorname{mean}\!\bigl(\{R(\tau_j)\}_{j=1}^G\bigr)
+$$
+
+2. **Normalize by Constant Max Length $C$ Instead of $|\tau_i|$ (Length Bias):** Dividing each trajectory's token loss by its own generated length $|\tau_i|$ shrinks the per-token penalty on **long wrong answers** relative to short wrong answers, biasing the model toward verbose failures. Dr. GRPO divides every token's contribution by a fixed constant $C$ (the maximum generation token budget) [72:27](https://youtu.be/paAcPaaYZGM?t=4347):
+
+$$
+\mathcal{L}_{\text{Dr.GRPO}}(\theta) = -\frac{1}{G} \sum_{i=1}^{G} \frac{1}{C} \sum_{t \in \text{model tokens}(\tau_i)} \hat{A}_i^{\text{Dr.GRPO}} \, \log \pi_\theta(y_{i,t} \mid y_{i,<t})
+$$
+
+#### Zero-Variance Group Collapse
+When every rollout in a group fails ($R = 0$ for all $G$; task too hard) or every rollout succeeds ($R = 1$ for all $G$; task too easy), $\hat{A}_i = 0$ for every trajectory, yielding **zero gradient signal** [73:48](https://youtu.be/paAcPaaYZGM?t=4428). Practical mitigations include filtering/selecting medium-difficulty instances, injecting prompt hints during exploration, warm-starting via SFT or mixing expert demonstrations into groups (off-policy RL), and **reward shaping** (assigning dense intermediate credit for milestone steps such as finding the target file) [74:32](https://youtu.be/paAcPaaYZGM?t=4472).
+
+#### Summary Comparison of L09 Weight-Update Methods [75:48](https://youtu.be/paAcPaaYZGM?t=4548)
+
+| Method | Data Regime | Reward Handling & Weighting | Critic Model Needed? | Learns from $R=0$ Failures? | Primary Trade-Off |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| **ReST / ReST-EM** | Iterative batch offline SFT | Binary threshold filter (keep $R=1$, discard $R=0$) | No | No | Reuses SFT stack; ignores negative signal and risks stale off-policy data [29:57](https://youtu.be/paAcPaaYZGM?t=1797), [44:47](https://youtu.be/paAcPaaYZGM?t=2687) |
+| **Vanilla REINFORCE** | Online PG (1 rollout/instance) | Raw return $R(\tau)$ (or reward-to-go $R_t$) | No | No (if binary $0/1$) | Unbiased and minimal code, but very high gradient variance [45:08](https://youtu.be/paAcPaaYZGM?t=2708) |
+| **GRPO / Dr. GRPO** | Online PG ($G \approx 8$ rollouts/instance) | Within-instance group advantage $R(\tau_i) - \bar{R}_G$ (+ constant $C$ norm in Dr. GRPO) | No | **Yes** (negative advantage when $R_i < \bar{R}_G$) | Low memory (no critic); zero signal on all-pass / all-fail groups [65:54](https://youtu.be/paAcPaaYZGM?t=3954), [73:48](https://youtu.be/paAcPaaYZGM?t=4428) |
+| **PPO (Preview)** | Online PG + clipped updates | Learned value network $v_\phi(s_t)$ (TD / GAE) + ratio clipping | **Yes** | **Yes** | Strong per-step credit assignment & stability; extra compute/memory for critic [51:37](https://youtu.be/paAcPaaYZGM?t=3097), [75:28](https://youtu.be/paAcPaaYZGM?t=4528) |
+
+## Data Science & Engineering Takeaways
+* **When to use Policy Gradient RL (GRPO / Dr. GRPO vs. ReST-EM):**
+  * Start with **ReST / ReST-EM** as a fast, low-complexity baseline when you already have an SFT pipeline and binary verifiable rewards, and want to verify that self-generated winning trajectories improve performance [29:57](https://youtu.be/paAcPaaYZGM?t=1797).
+  * Use **Dr. GRPO** (mean-centered group advantage, no std division, constant max-length normalization $C$, typically $G \approx 8$ rollouts per prompt) as the default critic-free RLVR algorithm for LLM agents when you have an executable verifier or scalar reward and limited GPU memory [65:54](https://youtu.be/paAcPaaYZGM?t=3954), [68:27](https://youtu.be/paAcPaaYZGM?t=4107), [71:37](https://youtu.be/paAcPaaYZGM?t=4297).
+  * Move to **reward-to-go / discounting** or **PPO with a learned value critic** when environments provide dense intermediate rewards or require fine-grained per-turn credit assignment across long horizons [64:15](https://youtu.be/paAcPaaYZGM?t=3855), [75:28](https://youtu.be/paAcPaaYZGM?t=4528) [Slides 37, 40–41].
+* **When NOT to use RL (Yet):**
+  * Do **not** launch on-policy RL or ReST directly on a base policy whose pass rate is $0\%$ across task instances—without positive trajectories, neither reward filtering nor group advantages produce learning signal. Run **cold-start SFT** on demonstrations, build an easier **curriculum**, or add **shaped intermediate rewards** first [30:54](https://youtu.be/paAcPaaYZGM?t=1854), [74:32](https://youtu.be/paAcPaaYZGM?t=4472).
+  * Do **not** use online RL if environment rollouts cannot be reset/sandboxed cheaply or evaluated reliably with a verifier or calibrated reward model [22:32](https://youtu.be/paAcPaaYZGM?t=1352).
+* **Critical Failure Modes & Engineering Gotchas:**
+  * *Missing environment-token masking:* Computing policy-gradient log-probs over prompt, scaffold, or tool-observation tokens corrupts updates; mask strictly to model-generated tokens [41:39](https://youtu.be/paAcPaaYZGM?t=2499), [43:13](https://youtu.be/paAcPaaYZGM?t=2593).
+  * *Cross-instance baseline leakage:* Computing GRPO group means across *different* task instances instead of *within* each prompt breaks the per-instance value-function estimate [69:02](https://youtu.be/paAcPaaYZGM?t=4142).
+  * *Length & difficulty bias in naive GRPO:* Dividing by trajectory length $|\tau_i|$ encourages **long wrong answers**, and dividing by group std removes difficulty weighting—apply Dr. GRPO's constant $C$ denominator and unscaled mean-centering [72:08](https://youtu.be/paAcPaaYZGM?t=4328).
+  * *Zero-variance group waste:* Groups where all $G$ rollouts succeed or all fail contribute zero gradient; monitor pass-rate distributions and filter or reshape rewards accordingly [73:48](https://youtu.be/paAcPaaYZGM?t=4428).
+  * *Unclipped gradient explosions:* Pure policy gradients without ratio clipping or KL regularization (covered in L11) can take destructive steps from noisy batches [71:03](https://youtu.be/paAcPaaYZGM?t=4263) [Slide 41].
+* **Evaluation Criteria:** Track **expected task return / pass rate** on held-out live environment rollouts (not offline teacher-forced perplexity) [07:59](https://youtu.be/paAcPaaYZGM?t=479), **within-group reward variance** (fraction of non-degenerate groups with $0 < \bar{R}_G < 1$) [74:20](https://youtu.be/paAcPaaYZGM?t=4460), **response length split by outcome** (to detect verbose failure drift from length bias) [72:27](https://youtu.be/paAcPaaYZGM?t=4347), and **gradient variance / stability** across training steps [55:13](https://youtu.be/paAcPaaYZGM?t=3313).
+
+## Key Readings & References
+* [ReST](https://arxiv.org/abs/2308.08998) — Introduces Reinforced Self-Training, an iterative grow-and-improve expert iteration loop that samples trajectories from the current policy, filters by reward threshold, and updates via SFT [27:05](https://youtu.be/paAcPaaYZGM?t=1625).
+* [ReST-EM](https://arxiv.org/abs/2312.06585) — Formulates iterative reward-filtered self-training as Expectation-Maximization (E-step trajectory generation/filtering, M-step SFT maximization) for reasoning and verifiable-reward domains [27:39](https://youtu.be/paAcPaaYZGM?t=1659).
+* [DeepSeekMath](https://arxiv.org/abs/2402.03300) — Introduces Group Relative Policy Optimization (GRPO), replacing the separate value/critic network with within-prompt group-averaged rollout baselines for compute-efficient LLM RL [65:20](https://youtu.be/paAcPaaYZGM?t=3920) [Slide 46].
+* [DrGRPO](https://arxiv.org/abs/2503.20783) — Diagnoses difficulty and response-length biases in standard GRPO and removes std-deviation division while normalizing token loss by a constant max length $C$ [71:37](https://youtu.be/paAcPaaYZGM?t=4297).
+
+
+---
+
+<!-- source: courses/cmu-11768/lectures/10_domains_3_deep_research_agents.md -->
+
+# L10: Domains 3: Deep Research Agents
+
+## Executive Summary
+Single-shot Retrieval-Augmented Generation (RAG) suffices when one query and one document settle a factual lookup, but real-world research questions require multi-step planning, iterative search across dozens of sources, cross-checking, and long-form synthesis with verifiable citations. Deep research agents address these complex information needs across three tightly coupled pillars: **evaluation** (moving beyond short-form Wikipedia QA to multi-constraint search, domain-expert tasks, audited weighted rubrics, and claim-level citation verification), **modeling** (combining knowledge-graph synthetic data, agentic mid-training, filtered SFT, GRPO/RLVR, and Reinforcement Learning with Evolving Rubrics), and **retrieval** (training reasoning-aware dense retrievers such as AgentIR on turn-level labels). Together, these methods enable compact open agents (e.g., DR Tulu-8B) and specialized retrievers (e.g., AgentIR-4B) to rival frontier proprietary systems at a fraction of the inference cost while revealing evaluation and context management as the primary remaining bottlenecks.
+
+## Core Concepts, Diagrams & Architecture
+
+### 1. What Are Deep Research Agents? From Single-Shot RAG to Iterative Synthesis
+A simple factual lookup such as *"What is Akari Asai's office number at CMU?"* (`GHC 5507`) is solved by a single search, a single faculty web page, and one extraction pass through an LM [00:37](https://youtu.be/nKUBrXFQBUM?t=37), [01:12](https://youtu.be/nKUBrXFQBUM?t=72) [Slide 3]. In contrast, an open-ended research question like *"Can AI agents synthesize scientific literature as well as human experts?"* has no single settling document: benchmark papers measure agent-vs-agent performance while expert evaluations compare agent answers against human-written responses [01:26](https://youtu.be/nKUBrXFQBUM?t=86), [02:01](https://youtu.be/nKUBrXFQBUM?t=121) [Slide 4].
+
+Deep research agents solve such tasks by interleaving explicit reasoning, external search calls, reflection on gaps, and citation-backed synthesis inside a multi-turn token loop [02:10](https://youtu.be/nKUBrXFQBUM?t=130), [24:19](https://youtu.be/nKUBrXFQBUM?t=1459) [Slides 4, 28]:
+
+```
+[User Question] ──▶ LM Agent ──▶ <think> Plan sub-goals & missing evidence </think>
+                       ▲                                    │
+                       │                                    ▼
+             Append to Context               <tool> search("query") </tool>
+                       │                                    │
+                       │                                    ▼
+              [Tool Output: Docs] ◀────────────── External Search / Browse
+                       │
+                       └── (Repeat reflect -> refine query -> search) ──▶ <answer> Synthesis [1,2] </answer>
+```
+
+At inference time, model-generated spans (`<think>`, `<tool>`, `<answer>`) alternate with appended external tool outputs (web search, page browsing, scholarly paper search, or Python execution) in the growing context window [24:49](https://youtu.be/nKUBrXFQBUM?t=1489), [25:10](https://youtu.be/nKUBrXFQBUM?t=1510) [Slides 28, 47].
+
+### 2. Benchmarks & Evaluation: Four Axes Beyond Classical QA
+Classical open-domain QA benchmarks like **Natural Questions** (e.g., *"who wrote the score for the force awakens"* $\rightarrow$ *"John Williams"* from a single 2018 Wikipedia page) fail to test real deep research workflows across four dimensions [04:25](https://youtu.be/nKUBrXFQBUM?t=265), [05:04](https://youtu.be/nKUBrXFQBUM?t=304) [Slides 7–8, 26]:
+
+| Evaluation Axis | Classical QA Limitation | Deep Research Benchmarks | Core Mechanism |
+| :--- | :--- | :--- | :--- |
+| **1. Search Complexity** | Single lookup or parametric recall | **BrowseComp**, **BrowseComp-Plus** | Multi-clue hidden-entity queries; fixed 100K-doc corpus for reproducibility [06:35](https://youtu.be/nKUBrXFQBUM?t=395), [10:36](https://youtu.be/nKUBrXFQBUM?t=636) [Slides 9–13] |
+| **2. Domain Expertise** | General web / entertainment trivia | **FinSearchComp**, **MedBrowseComp**, **ScholarSearch**, **AutoResearchBench** | Expert-authored domain queries (finance, medicine, literature discovery) requiring specialized tools/verification [12:19](https://youtu.be/nKUBrXFQBUM?t=739), [13:17](https://youtu.be/nKUBrXFQBUM?t=797) [Slides 15–16] |
+| **3. Answer Quality** | Short entity matching | **ScholarQABench**, **ResearchQA**, **DeepResearch Bench II** | Multi-dimensional rubric scoring over long-form open-ended synthesis [16:44](https://youtu.be/nKUBrXFQBUM?t=1004), [18:49](https://youtu.be/nKUBrXFQBUM?t=1129) [Slides 20–23] |
+| **4. Evidence Support** | Correct answer $\neq$ grounded evidence | **DeepResearch Bench (FACT)** | Extracts `(claim, URL)` pairs, fetches cited pages, and judges claim support [20:46](https://youtu.be/nKUBrXFQBUM?t=1246) [Slide 25] |
+
+#### Search Complexity & Controlled Corpora: BrowseComp & BrowseComp-Plus
+* **BrowseComp (OpenAI, 2025):** Contains **1,266 human-written questions** constructed *backward* from a known target entity (person, event, or artifact) by hiding its name and combining multiple factual constraints (e.g., 5 clues across behavior, backstory, personality, TV era, and episode count uniquely identifying *Plastic Man*) [06:41](https://youtu.be/nKUBrXFQBUM?t=401), [07:31](https://youtu.be/nKUBrXFQBUM?t=451) [Slides 9–10]. Difficulty is validated so frontier models fail, 5 Google searches do not suffice, and humans cannot solve a checked subset within 10 minutes [07:07](https://youtu.be/nKUBrXFQBUM?t=427) [Slide 9].
+  * *Accuracy / Reference Match:* GPT-4o (**0.6%**), GPT-4.5 (**0.9%**), GPT-4o + browsing (**1.9%**), OpenAI o1 medium (**9.9%**), Human reference match (**25.3%** across 1,255/1,266 attempted), and OpenAI Deep Research trained for BrowseComp-style tasks (**51.5%**) [08:05](https://youtu.be/nKUBrXFQBUM?t=485) [Slide 11].
+  * *Interaction & Context Scaling (Tongyi DeepResearch):* Performance scales steeply with environment interaction budget—nearly **0%** at an 8K context limit, rising monotonically across 16K, 32K, and 64K to **>40%** at 128K context with an evaluation cap of **128 tool calls per task** (over 20% of Tongyi SFT trajectories exceed 32K tokens and $>10$ tool calls) [09:15](https://youtu.be/nKUBrXFQBUM?t=555) [Slide 12].
+* **BrowseComp-Plus (ACL 2026):** Live web search APIs are slow, expensive across hundreds of tool calls, and non-reproducible because search indexes change daily [09:59](https://youtu.be/nKUBrXFQBUM?t=599). BrowseComp-Plus freezes the retrieval environment: starting from offline BrowseComp `(question, answer)` pairs, `o3` gathers candidate evidence pages, human annotators verify every clue and mark supporting spans/answer documents, and related **hard-negative** pages (missing a clue) are mixed in—producing a fixed benchmark of **830 questions** over **100,195 documents** that disentangles agent modeling from retrieval quality [10:36](https://youtu.be/nKUBrXFQBUM?t=636) [Slide 13].
+
+#### Domain Expertise Benchmarks
+* **FinSearchComp (ICLR 2026):** Finance professionals (e.g., MBAs / practitioners) draft historical investigative questions from verified financial tables (e.g., year-over-year changes in Johnson & Johnson's international revenue share during 2022–2024), compute answers with calculators, and submit them to independent expert review to resolve disagreements [12:19](https://youtu.be/nKUBrXFQBUM?t=739) [Slide 15].
+* **MedBrowseComp** (NeurIPS 2025 GenAI4Health Workshop) links clinical trials, drugs, and regulatory facts; **ScholarSearch** and **AutoResearchBench** evaluate scientific literature discovery (retrieving one exact paper or all matching papers) [13:17](https://youtu.be/nKUBrXFQBUM?t=797) [Slide 16].
+
+#### Long-Form Answer Quality: Why Similarity Metrics Fail & Rubric-Based Evaluation
+Reference-based similarity metrics break down on open-ended research synthesis for two reasons: (1) many distinct valid summaries exist, and (2) high lexical overlap hides consequential factual flips (e.g., *"Parity across domains is proven"* vs. *"unproven"*) [14:59](https://youtu.be/nKUBrXFQBUM?t=899), [15:18](https://youtu.be/nKUBrXFQBUM?t=918) [Slide 18]. Across 109 expert comparisons in *A Critical Evaluation of Evaluations for Long-form QA* (ACL 2023), preference accuracy barely exceeds 50% random chance: **58%** (ROUGE), **57%** (BERTScore), and **62%** (BLEURT) [15:37](https://youtu.be/nKUBrXFQBUM?t=937) [Slide 19].
+
+* **Weighted Expert Rubrics (ScholarQABench / OpenScholar; Nature 2026):** Experts specify concrete criteria with importance weights $w_i$, and an LM judge assigns binary satisfaction $b_i \in \{0, 1\}$ per criterion to compute the normalized rubric score [16:44](https://youtu.be/nKUBrXFQBUM?t=1004) [Slide 20]:
+
+$$S_c = \frac{\sum_i w_i b_i}{\sum_i w_i}$$
+
+  On ScholarQABench (12 questions, 2 systems, 2 expert raters per answer), **Expert–LM agreement reaches 79%**, virtually matching **Expert–expert agreement (80%)** [17:37](https://youtu.be/nKUBrXFQBUM?t=1057) [Slide 21]. However, manual rubric creation takes roughly **1 hour per question** for a PhD expert [18:16](https://youtu.be/nKUBrXFQBUM?t=1096).
+* **Scaling & Auditing Generated Rubrics (ResearchQA, TACL 2026; DeepResearch Bench II):** To scale beyond manual annotation, **ResearchQA** prompts LMs on academic survey sections to mine **21K questions across 75 fields and 160K rubric items** [18:49](https://youtu.be/nKUBrXFQBUM?t=1129) [Slide 22]. Crucially, ResearchQA's expert audit found that **15% of parametric LM-generated rubric items** were vacuous, erroneous, or unclear—citing nonexistent papers, merely restating the prompt, or writing vague criteria that let plausible errors pass [19:18](https://youtu.be/nKUBrXFQBUM?t=1158) [Slide 23]. Rubrics themselves must be grounded in source documents and audited (e.g., **DeepResearch Bench II** combines expert reports, manual revision, and expert review) [19:50](https://youtu.be/nKUBrXFQBUM?t=1190) [Slide 23].
+
+#### Citation Verification (DeepResearch Bench — FACT; ICLR 2026)
+To verify attribution in long reports, DeepResearch Bench's **FACT** pipeline runs three stages: (1) extract every `(claim, cited URL)` pair, (2) fetch and read the cited source page, and (3) judge whether the source supports the claim [20:46](https://youtu.be/nKUBrXFQBUM?t=1246) [Slide 25]. It reports **Citation Accuracy** (fraction of supported claim–URL pairs; e.g., $1/2 = 50\%$) and **Effective Citations** (total supported pairs) [21:06](https://youtu.be/nKUBrXFQBUM?t=1266) [Slide 25]. A remaining gap is that FACT checks claim-to-URL entailment but not the underlying credibility or evidence quality of the cited source itself [21:32](https://youtu.be/nKUBrXFQBUM?t=1292).
+
+### 3. Agent Modeling: Data Synthesis, Mid-Training, SFT & RL
+Modern open deep research agents (exemplified by **Tongyi DeepResearch** and **DR Tulu**) follow a progressive three-stage training recipe [25:28](https://youtu.be/nKUBrXFQBUM?t=1528) [Slide 29]:
+
+```
+[1. Agentic Mid-Training] ──▶ [2. Supervised Fine-Tuning] ──▶ [3. Reinforcement Learning]
+ Continual pretraining on      Imitate filtered, coherent      Learn from feedback on the
+ agent trajectories + general  teacher trajectories            policy's own rollouts
+ pretraining data              (correct answer & valid format) (RLVR / GRPO or RLER)
+```
+
+#### Knowledge-Graph Question Synthesis & Filtered Teacher Trajectories
+* **Subgraph-Sampled QA (WebSailor-V2; ICLR 2026):** Constructs or leverages a large knowledge graph (e.g., Wikidata or web-extracted facts) where entities are nodes and relations are directed labeled edges (e.g., `Allen Newell --faculty--> Carnegie Mellon`, `Allen Newell --received--> 1975 Turing Award --co-recipient--> Herbert Simon --received--> 1978 economics Nobel Prize`, both `--coauthored--> Human Problem Solving (1972)`) [26:45](https://youtu.be/nKUBrXFQBUM?t=1605) [Slide 30]. Sampling a connected subgraph via random walks, hiding the target entity name, and converting the edges into multi-hop clues scales up verifiable BrowseComp-style training pairs—effectively reverse-engineering the benchmark structure [27:24](https://youtu.be/nKUBrXFQBUM?t=1644), [28:28](https://youtu.be/nKUBrXFQBUM?t=1708) [Slides 31–32].
+* **Filtered SFT (WebDancer, NeurIPS 2025; Tongyi DeepResearch):** A stronger teacher model generates candidate trajectories on `(question, known answer)` pairs; trajectories are filtered for answer correctness, valid tool-call formatting, and coherence before SFT [29:13](https://youtu.be/nKUBrXFQBUM?t=1753) [Slide 33].
+* **Agentic Mid-Training (Scaling Agents via Continual Pre-training; ICLR 2026):** Continual pretraining (next-token prediction) on a mixture of large-scale agent trajectories and general pretraining data produces an agent-ready base model (**AgentFounder**) prior to SFT [29:57](https://youtu.be/nKUBrXFQBUM?t=1797) [Slide 34]. Controlling for identical downstream SFT data, mid-training dramatically raises Pass@1 [30:39](https://youtu.be/nKUBrXFQBUM?t=1839) [Slide 35]:
+
+| Benchmark | Qwen3 Base + SFT | AgentFounder Base + SFT | Gain |
+| :--- | :---: | :---: | :---: |
+| **BrowseComp-en** | 28.6% | **39.9%** | +11.3 pp |
+| **BrowseComp-zh** | 35.6% | **43.3%** | +7.7 pp |
+| **GAIA** | 71.8% | **72.8%** | +1.0 pp |
+
+#### RLVR, GRPO & Asynchronous Rollout Systems (Short-Form Research)
+For verifiable short-form tasks, **Search-R1** (COLM 2025) and **Tongyi DeepResearch** apply **RLVR** with **GRPO** [31:29](https://youtu.be/nKUBrXFQBUM?t=1889), [32:34](https://youtu.be/nKUBrXFQBUM?t=1954) [Slides 36–37]. Given question $x$, the policy $\pi_\theta$ samples a group of $G$ search trajectories $y_1, \dots, y_G$, scores each final answer via exact match $r_i = \operatorname{EM}(a_i, a_{\text{gold}})$ (or an LM judge), computes group-relative advantage $\widehat{A}$, and optimizes over **model-generated tokens only** (masking out user prompts and tool outputs):
+
+$$\mathcal{J}(\theta) = \mathbb{E}\left[\left\langle \min\left(\rho \widehat{A},\, \operatorname{clip}(\rho, 1 - \epsilon, 1 + \epsilon)\widehat{A}\right) - \beta D_{\mathrm{KL}} \right\rangle_{\text{model tokens}}\right]$$
+
+* **Systems Efficiency for Multi-Turn RL:** Because trajectories involve dozens to hundreds of variable-latency external tool calls, synchronous rollouts stall GPUs [34:02](https://youtu.be/nKUBrXFQBUM?t=2042). Both Tongyi DeepResearch and DR Tulu execute rollouts **asynchronously**—other trajectories continue generating while one awaits tool I/O, and completed trajectories are scored and assembled into policy-update batches—augmented by **tool-result caching**, robust API retry handling, background task curation, and fast local/simulated environments (e.g., Tongyi's simulated Wiki "wind tunnel") [34:31](https://youtu.be/nKUBrXFQBUM?t=2071), [34:54](https://youtu.be/nKUBrXFQBUM?t=2094) [Slides 12, 38]. In Tongyi's RL curves, reward climbs steadily (~0.50 to ~0.60 over 500 steps) while policy entropy stays relatively stable [35:24](https://youtu.be/nKUBrXFQBUM?t=2124) [Slide 39].
+
+#### RLER: Reinforcement Learning with Evolving Rubrics (DR Tulu; ICML 2026)
+Binary exact-match rewards cannot train agents for open-ended research reports requiring coverage, relevance, factuality, and supported citations [35:46](https://youtu.be/nKUBrXFQBUM?t=2146) [Slide 40]. **DR Tulu** introduces **RLER**, where evaluation rubrics co-evolve alongside the policy during online RL [36:16](https://youtu.be/nKUBrXFQBUM?t=2176) [Slides 41–42]:
+
+1. **Search-Grounded Initial (Persistent) Rubrics:** Before RL, generate initial query-specific rubric items grounded in external search results (outperforming closed-book parametric rubrics) [37:08](https://youtu.be/nKUBrXFQBUM?t=2228), [42:52](https://youtu.be/nKUBrXFQBUM?t=2572) [Slide 42].
+2. **Group Rollouts:** At step $t$, policy $\pi_{\theta_t}$ samples multiple trajectories per query (8 rollouts in DR Tulu) using Web Browsing, Scholar Search, and Google Search [37:15](https://youtu.be/nKUBrXFQBUM?t=2235), [38:38](https://youtu.be/nKUBrXFQBUM?t=2318) [Slide 42].
+3. **Contrastive Rubric Evolution:** An LM compares the sampled rollouts and retrieved evidence against the existing rubric buffer to generate new **positive rubrics** (capturing newly discovered high-value facts, e.g., *STAT3 activation* or *no systemic IL-6 increase*) and **negative rubrics** (penalizing specific factual hallucinations found in rollouts), adding them to the rubric buffer [37:23](https://youtu.be/nKUBrXFQBUM?t=2243) [Slide 42].
+4. **Rubric-Based Policy Update:** Each rollout $y_i$ is scored against the active criteria $c_k$ and used to update $\pi_{\theta_t} \rightarrow \pi_{\theta_{t+1}}$ [37:46](https://youtu.be/nKUBrXFQBUM?t=2266) [Slides 41–42]:
+
+$$r_i = \frac{\sum_k w_k\,\operatorname{Judge}(c_k, y_i)}{\sum_k w_k}$$
+
+* **Key Empirical Findings (DR Tulu-8B):**
+  * *Pareto Cost–Quality Frontier:* Across four long-form benchmarks (ScholarQA-CSv2, HealthBench, ResearchQA, DeepResearch Bench), **DR Tulu-8B** outperforms existing open DR agents (+15.6% over Tongyi DR-30B-A3B on average) and matches/exceeds proprietary OpenAI DR (+0.7%) while costing **~1000× less per query** [40:02](https://youtu.be/nKUBrXFQBUM?t=2402) [Slides 4, 43].
+  * *SFT Warm-Start Matters:* Starting RL directly from the base model (`No SFT`) reaches only ~39% at 600 steps; using just **5% SFT data** (`Undertrained SFT`) jumps performance by >10 pp (~50.5%), and the full SFT mixture yields the strongest curve, exceeding **62%** after 4,000 RL steps [40:59](https://youtu.be/nKUBrXFQBUM?t=2459) [Slide 44].
+  * *Evolving vs. Static vs. Random Rewards:* Averaged over HealthBench, ScholarQABench v2, and DeepResearch Bench across 2,500 RL steps, `Random rewards` stays near the 50% `No RL` baseline, `Initial rubrics only` climbs to ~59.5%, and **`Evolving rubrics`** widens the margin to **~61.3%** (~+2 pp over static rubrics) as training progresses [42:18](https://youtu.be/nKUBrXFQBUM?t=2538), [44:37](https://youtu.be/nKUBrXFQBUM?t=2677) [Slide 45].
+  * *Judge Model Dependence:* Final DR Tulu uses GPT-4.1 for rubric generation; replacing GPT-4.1/GPT-4.1-mini with Qwen3-8B as both rubric generator and judge still delivers substantial RL gains (+4.4 vs. +5.7 points at 1,000 steps per paper ablation, with a ~10% final-score gap noted in lecture when optimizing peak performance) [43:26](https://youtu.be/nKUBrXFQBUM?t=2606) [Slide 44].
+
+### 4. Retrieval Foundations for Deep Research: Dense Retrieval & AgentIR
+Even a strong agent cannot succeed without effective search tools [45:34](https://youtu.be/nKUBrXFQBUM?t=2734). Deep research systems combine **local search** (lexical `BM25` or dense embedding models over a fixed corpus such as 2018 Wikipedia, BrowseComp-Plus, or private financial stores) and **black-box APIs** (`web_search` e.g., Serper, `browse`, scholarly APIs like Semantic Scholar / Google Scholar, and Python execution) [45:47](https://youtu.be/nKUBrXFQBUM?t=2747), [46:49](https://youtu.be/nKUBrXFQBUM?t=2809) [Slide 47].
+
+#### Dual-Encoder Dense Retrieval (DPR; EMNLP 2020)
+Documents are encoded offline by $E_d(d)$ into a vector index; at query time, $E_q(q)$ encodes the query and retrieves the top-$k$ nearest neighbors by similarity $s(q, d) = E_q(q)^\top E_d(d)$ [47:38](https://youtu.be/nKUBrXFQBUM?t=2858) [Slide 48]. Encoders are trained contrastively with positive passage $d^+$ and negative passages $d^-$ (in-batch negatives plus BM25-mined hard negatives) [48:46](https://youtu.be/nKUBrXFQBUM?t=2926), [49:22](https://youtu.be/nKUBrXFQBUM?t=2962) [Slide 49]:
+
+$$\mathcal{L} = -\log \frac{\exp s(q, d^+)}{\exp s(q, d^+) + \sum_{d^-} \exp s(q, d^-)}$$
+
+#### Reasoning-Aware Retrieval: AgentIR & DR-Synth (COLM 2026)
+Standard retrievers receive only the latest short query $q_t$, throwing away the agent's current reasoning trace $\tau_t$ that encodes the overarching goal, prior findings, and exact missing clue [49:58](https://youtu.be/nKUBrXFQBUM?t=2998) [Slide 50].
+
+* **AgentIR Architecture:** Passes **current reasoning $\tau_t$ + latest query $q_t$** jointly into a fine-tuned **4B dense embedding model (`AgentIR-4B`)** trained specifically to retrieve documents helpful for that intermediate reasoning step [50:41](https://youtu.be/nKUBrXFQBUM?t=3041), [52:24](https://youtu.be/nKUBrXFQBUM?t=3144) [Slide 51].
+* **DR-Synth (Synthesizing Turn-Level Relevance Labels):** Multi-turn trajectories lack ground-truth relevance labels for intermediate queries $q_t$ [Slide 52]. **DR-Synth** generates local labels via: `Query q_t -> Top-50 results O_t -> Inject global gold evidence docs P -> Listwise rerank conditioned on (Global Query Q, Global Answer A) -> Top-ranked doc(s) = Positive, bottom-ranked (ranks 49–50) = Hard Negatives` [Slide 53].
+* **Accuracy vs. Search Efficiency (BrowseComp-Plus):** Across `Tongyi-DeepResearch`, `gpt-oss-120B`, and `GLM-4.7`, moving from **BM25** (~33–36% accuracy, ~31–42 searches) to **Qwen3-Embed-8B** (~49–51% accuracy, ~29–35 searches) to **AgentIR-4B** (~65–67% accuracy, ~24–30 searches) simultaneously boosts accuracy by ~15+ pp and cuts search calls—despite AgentIR-4B having half the parameters of Qwen3-Embed-8B [51:28](https://youtu.be/nKUBrXFQBUM?t=3088), [52:24](https://youtu.be/nKUBrXFQBUM?t=3144) [Slide 54].
+* **Component & History Ablations (BrowseComp-Plus Accuracy %):** Even though DR-Synth training data is built solely from Tongyi-DR trajectories, the resulting retriever transfers strongly to unseen agents (`gpt-oss-120B`, `GLM-4.7`) [53:34](https://youtu.be/nKUBrXFQBUM?t=3214) [Slides 55–56]:
+
+| Retriever Configuration | Tongyi-DR | gpt-oss-120B | GLM-4.7 | Tongyi-DR (visit) |
+| :--- | :---: | :---: | :---: | :---: |
+| *Input & Training Ablation [Slide 55]* | | | | |
+| Query only (base retriever) | 48.7 | 47.6 | 50.5 | 50.2 |
+| + Current reasoning (inference only) | 55.5 | 51.3 | 50.9 | 54.0 |
+| + DR-Synth (query-only trained) | 59.4 | 59.2 | 57.5 | 59.5 |
+| **Both: AgentIR ($\tau_t + q_t$ + DR-Synth)** | **66.3** | **67.0** | **64.7** | **68.1** |
+| *History Context Ablation (all w/ DR-Synth) [Slide 56]* | | | | |
+| Prior queries | 63.1 | 61.9 | 59.1 | 63.0 |
+| Queries + all prior reasoning | 63.1 | 64.3 | 60.8 | 66.3 |
+| Queries + reasoning + prior retrieved docs | 60.0 | 58.7 | 58.7 | 61.5 |
+| **Current reasoning $\tau_t$ only (AgentIR)** | **66.3** | **67.0** | **64.7** | **68.1** |
+
+Passing the entire trajectory including prior retrieved documents *degrades* accuracy (down to 58.7–61.5%) because overly long, noisy inputs overwhelm the embedding model; the immediately preceding reasoning step $\tau_t$ alone works best because it naturally compresses prior discoveries and current search intent [54:28](https://youtu.be/nKUBrXFQBUM?t=3268), [55:14](https://youtu.be/nKUBrXFQBUM?t=3314) [Slide 56].
+
+## Data Science & Engineering Takeaways
+* **When to use Deep Research agents vs. standard RAG:** Use single-shot RAG when a single document resolves the query [01:12](https://youtu.be/nKUBrXFQBUM?t=72). Deploy multi-turn DR agents with generous context and tool-call budgets (64K–128K context, up to ~128 calls for hard entity resolution) when answers require iterative hypothesis refinement or multi-source synthesis [09:24](https://youtu.be/nKUBrXFQBUM?t=564) [Slide 12].
+* **When to specialize a small model vs. rely on frontier models:** Compact specialized models (e.g., DR Tulu-8B with SFT + RLER) match frontier deep research systems on open-ended synthesis benchmarks at ~1000× lower inference cost [40:30](https://youtu.be/nKUBrXFQBUM?t=2430), [64:59](https://youtu.be/nKUBrXFQBUM?t=3899). However, on ultra-long-horizon, multi-constraint search benchmarks like BrowseComp, 8B–32B models still lag frontier models in long-context management and complex planning [64:06](https://youtu.be/nKUBrXFQBUM?t=3846).
+* **Practical Training & Retrieval Engineering:**
+  * Always warm-start agentic RL with filtered SFT (even 5% SFT yields >10 pp gains over raw RL cold-start) and add agentic continual pretraining (mid-training) when training budgets allow [30:52](https://youtu.be/nKUBrXFQBUM?t=1852), [41:35](https://youtu.be/nKUBrXFQBUM?t=2495) [Slides 35, 44].
+  * Avoid $3,000–$4,000 per-run live web API costs during RL by combining **asynchronous rollouts**, tool caching, and local indices (BM25 or Qwen3-Embed-4B/8B over a fixed corpus or simulated Wiki) before scaling to live APIs like Serper [34:31](https://youtu.be/nKUBrXFQBUM?t=2071), [60:51](https://youtu.be/nKUBrXFQBUM?t=3651), [61:12](https://youtu.be/nKUBrXFQBUM?t=3672) [Slide 38].
+  * For agentic retrieval, feed **only the current reasoning turn $\tau_t$ + query $q_t$** to the retriever and train on turn-level labels (DR-Synth); evaluate retriever improvements across *multiple* agent backbones rather than overfitting to one agent [55:28](https://youtu.be/nKUBrXFQBUM?t=3328), [62:15](https://youtu.be/nKUBrXFQBUM?t=3735) [Slides 55–56].
+* **When NOT to use common shortcuts:**
+  * Do **not** evaluate open-ended research reports with ROUGE, BERTScore, or BLEURT (57–62% expert preference accuracy) [16:14](https://youtu.be/nKUBrXFQBUM?t=974) [Slide 19].
+  * Do **not** deploy ungrounded, unaudited LLM-generated rubrics (15% error/vacuity rate including hallucinated papers) [19:18](https://youtu.be/nKUBrXFQBUM?t=1158) [Slide 23].
+  * Do **not** stuff full multi-turn document histories into dense embedding retrievers [55:14](https://youtu.be/nKUBrXFQBUM?t=3314) [Slide 56].
+* **Critical Failure Modes & Evaluation Gotchas:**
+  * *Dataset leakage via live search:* Web-enabled agents can retrieve benchmark answers directly from Hugging Face or OpenAI repositories; enforce a **domain blocklist** (e.g., blocking Hugging Face) during evaluation and test closed-book baselines to monitor contamination [71:14](https://youtu.be/nKUBrXFQBUM?t=4274), [71:55](https://youtu.be/nKUBrXFQBUM?t=4315).
+  * *Search drift & non-reproducibility:* Daily search engine updates invalidate live-web comparisons; use fixed-corpus benchmarks like **BrowseComp-Plus** for controlled ablations [10:23](https://youtu.be/nKUBrXFQBUM?t=623), [23:15](https://youtu.be/nKUBrXFQBUM?t=1395).
+  * *Rubric biases & judge saturation:* Rubric judges exhibit length bias and weighting disagreement even among human experts; furthermore, higher RL training reward does not always guarantee higher downstream performance [39:48](https://youtu.be/nKUBrXFQBUM?t=2388), [68:04](https://youtu.be/nKUBrXFQBUM?t=4084) [Slide 44].
+  * *Citation support vs. source quality:* FACT verifies whether a cited URL supports the stated claim, not whether the cited web page is authoritative [21:32](https://youtu.be/nKUBrXFQBUM?t=1292).
+  * *Intrinsic vs. extrinsic evaluation gap:* Existing benchmarks score the final report in isolation rather than measuring whether the report improves downstream human decisions or coding/debugging outcomes [68:30](https://youtu.be/nKUBrXFQBUM?t=4110).
+* **Evaluation Criteria & Scoped Benchmarks:** Choose **BrowseComp** (context management / inference scaling) or **BrowseComp-Plus** (low-cost reproducible agent & retriever research) for verifiable short-form tasks, **DeepResearch Bench II** (higher quality than saturating v1) / **ScholarQABench** / **ResearchQA** for open-ended synthesis, and **FinSearchComp** for domain-expert workflows [22:36](https://youtu.be/nKUBrXFQBUM?t=1356).
+
+## Key Readings & References
+* [Akari Asai](https://akariasai.github.io/) — Guest lecturer (CMU LTI) and co-lead of OpenScholar, DR Tulu, and AgentIR [00:01](https://youtu.be/nKUBrXFQBUM?t=1) [Slide 1].
+* [OpenScholar](https://www.nature.com/articles/s41586-025-10072-4) — Retrieval-augmented LM for scientific literature synthesis over 45M open-access papers and introducer of **ScholarQABench**, demonstrating weighted expert rubrics (79% Expert–LM vs. 80% Expert–expert agreement) and expert-level citation accuracy [01:53](https://youtu.be/nKUBrXFQBUM?t=113), [16:44](https://youtu.be/nKUBrXFQBUM?t=1004) [Slides 4, 20–21].
+* [BrowseComp](https://arxiv.org/abs/2504.12516) — OpenAI's 1,266-question multi-constraint browsing benchmark constructed backward from hidden entities, showing GPT-4o (0.6%), human reference match (25.3%), and specialized Deep Research (51.5%) [06:35](https://youtu.be/nKUBrXFQBUM?t=395), [08:05](https://youtu.be/nKUBrXFQBUM?t=485) [Slides 9–11].
+* [DeepResearch Bench](https://arxiv.org/abs/2506.11763) — Long-form deep research benchmark introducing the **FACT** citation verification framework to extract `(claim, URL)` pairs, fetch cited sources, and measure citation accuracy and effective citations [20:46](https://youtu.be/nKUBrXFQBUM?t=1246) [Slide 25].
+* [Tongyi DeepResearch](https://arxiv.org/abs/2510.24701) — End-to-end open deep research training recipe combining agentic mid-training, filtered SFT, asynchronous GRPO/RLVR with simulated environments, and interaction-budget scaling up to 128K context and 128 tool calls [09:15](https://youtu.be/nKUBrXFQBUM?t=555), [25:34](https://youtu.be/nKUBrXFQBUM?t=1534), [34:31](https://youtu.be/nKUBrXFQBUM?t=2071) [Slides 12, 29, 33, 38–39].
+* [DR Tulu](https://arxiv.org/abs/2511.19399) — Introduces **Reinforcement Learning with Evolving Rubrics (RLER)** to train DR Tulu-8B directly for open-ended long-form research, matching OpenAI DR (+0.7%) across four benchmarks at ~1000× lower cost per query [36:16](https://youtu.be/nKUBrXFQBUM?t=2176), [40:02](https://youtu.be/nKUBrXFQBUM?t=2402) [Slides 4, 40–45].
+* [AgentIR](https://arxiv.org/abs/2603.04384) — Reasoning-aware 4B dense retriever trained with **DR-Synth** turn-level labels on `current reasoning + query`, substantially improving BrowseComp-Plus accuracy (64.7–68.1%) while reducing search calls across diverse agent backbones [50:41](https://youtu.be/nKUBrXFQBUM?t=3041), [51:28](https://youtu.be/nKUBrXFQBUM?t=3088) [Slides 50–56].
+
+
+---
+
 <!-- source: papers/2302.04761_toolformer_language_models_can_teach_themselv.md -->
 
 # Toolformer: Language Models Can Teach Themselves to Use Tools (2023)

@@ -15,6 +15,9 @@
 | L05 | [Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination](lectures/05_agent_capabilities_4_planning_task_decomposition_and_multi_a.md) | Tue, Sep 8 | agent-planning, task-decomposition, multi-agent-coordination, replanning, long-horizon-agents, plan-and-execute |
 | L06 | [Domains 1: Coding Agents](lectures/06_domains_1_coding_agents.md) | Thu, Sep 10 | coding-agents, code-models, agent-evaluation, swe-bench, reinforcement-learning, code-world-models |
 | L07 | [Computer Use Agents](lectures/07_computer_use_agents.md) | Tue, Sep 15 | computer-use-agents, gui-agents, vision-language-models, agent-evaluation, simulated-environments, reinforcement-learning |
+| L08 | [Training 1: Supervised Fine-Tuning (SFT)](lectures/08_training_1_supervised_fine_tuning_sft.md) | Thu, Sep 17 | supervised-fine-tuning, agent-training, trajectory-distillation, loss-masking, agent-data-protocol, rl-cold-start |
+| L09 | [Training 2: Reinforcement Learning Basics](lectures/09_training_2_reinforcement_learning_basics.md) | Tue, Sep 22 | reinforcement-learning, policy-gradient, reinforce, rest-em, grpo, dr-grpo |
+| L10 | [Domains 3: Deep Research Agents](lectures/10_domains_3_deep_research_agents.md) | Thu, Sep 24 | deep-research-agents, rubric-evaluation, reinforcement-learning, evolving-rubrics, reasoning-aware-retrieval, citation-verification |
 
 ## Assignments
 
