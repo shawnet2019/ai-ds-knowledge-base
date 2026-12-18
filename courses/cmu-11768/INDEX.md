@@ -18,6 +18,9 @@
 | L08 | [Training 1: Supervised Fine-Tuning (SFT)](lectures/08_training_1_supervised_fine_tuning_sft.md) | Thu, Sep 17 | supervised-fine-tuning, agent-training, trajectory-distillation, loss-masking, agent-data-protocol, rl-cold-start |
 | L09 | [Training 2: Reinforcement Learning Basics](lectures/09_training_2_reinforcement_learning_basics.md) | Tue, Sep 22 | reinforcement-learning, policy-gradient, reinforce, rest-em, grpo, dr-grpo |
 | L10 | [Domains 3: Deep Research Agents](lectures/10_domains_3_deep_research_agents.md) | Thu, Sep 24 | deep-research-agents, rubric-evaluation, reinforcement-learning, evolving-rubrics, reasoning-aware-retrieval, citation-verification |
+| L11 | [Training 3: Advanced RL Algorithms](lectures/11_training_3_advanced_rl_algorithms.md) | Tue, Sep 29 | reinforcement-learning, credit-assignment, async-rl, importance-sampling, reward-shaping, on-policy-distillation |
+| L12 | [Training 4: RL Systems](lectures/12_training_4_rl_systems.md) | Thu, Oct 1 | rl-systems, distributed-training, inference-optimization, async-rl, token-in-token-out, multi-lora |
+| L13 | [Safety 1: Agent Safety](lectures/13_safety_1_agent_safety.md) | Tue, Oct 6 | agent-safety, threat-modeling, red-teaming, sandboxing, least-privilege, runtime-monitoring |
 
 ## Assignments
 

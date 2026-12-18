@@ -14,6 +14,9 @@
 - [L08: Training 1: Supervised Fine-Tuning (SFT)](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/08_training_1_supervised_fine_tuning_sft.md) — tags: supervised-fine-tuning, agent-training, trajectory-distillation, loss-masking, agent-data-protocol, rl-cold-start
 - [L09: Training 2: Reinforcement Learning Basics](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/09_training_2_reinforcement_learning_basics.md) — tags: reinforcement-learning, policy-gradient, reinforce, rest-em, grpo, dr-grpo
 - [L10: Domains 3: Deep Research Agents](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/10_domains_3_deep_research_agents.md) — tags: deep-research-agents, rubric-evaluation, reinforcement-learning, evolving-rubrics, reasoning-aware-retrieval, citation-verification
+- [L11: Training 3: Advanced RL Algorithms](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/11_training_3_advanced_rl_algorithms.md) — tags: reinforcement-learning, credit-assignment, async-rl, importance-sampling, reward-shaping, on-policy-distillation
+- [L12: Training 4: RL Systems](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/12_training_4_rl_systems.md) — tags: rl-systems, distributed-training, inference-optimization, async-rl, token-in-token-out, multi-lora
+- [L13: Safety 1: Agent Safety](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/13_safety_1_agent_safety.md) — tags: agent-safety, threat-modeling, red-teaming, sandboxing, least-privilege, runtime-monitoring
 
 ## Recommended Papers
 
