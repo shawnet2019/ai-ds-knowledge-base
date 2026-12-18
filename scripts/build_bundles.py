@@ -1,207 +1,104 @@
 from __future__ import annotations
-
-import re
 from pathlib import Path
+import re
 import yaml
 
-REPO_RAW_BASE = (
-    "https://"
-    "raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main"
-)
-COURSES_DIR = Path("courses")
-PAPERS_DIR = Path("papers")
-PLAYBOOKS_DIR = Path("playbooks")
+RAW = "https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main"
+COURSES, PAPERS, PLAYBOOKS = Path("courses"), Path("papers"), Path("playbooks")
+
+
+def parse_markdown(path: Path):
+    text = path.read_text(encoding="utf-8")
+    if text.startswith("---\n"):
+        parts = text.split("---", 2)
+        if len(parts) != 3:
+            raise ValueError(f"Malformed frontmatter: {path}")
+        raw = parts[1].strip()
+        meta = yaml.safe_load(raw) or {}
+        if not isinstance(meta, dict):
+            raise ValueError(f"Frontmatter must be a mapping: {path}")
+        return meta, raw, parts[2].strip()
+    return {}, "", text.strip()
 
 
 def normalize_latex(body: str) -> str:
-    parts = re.split(r"(```.*?```|`[^`\n]+`)", body, flags=re.DOTALL)
-    for i in range(0, len(parts), 2):
-        chunk = parts[i]
-        chunk = re.sub(
-            r"\\\\?\[(.*?)\\\\?\]",
-            lambda m: f"\n$$\n{m.group(1).strip()}\n$$\n",
-            chunk,
-            flags=re.DOTALL,
-        )
-        chunk = re.sub(
-            r"\\\\?\((.*?)\\\\?\)",
-            lambda m: f"${m.group(1).strip()}$",
-            chunk,
-            flags=re.DOTALL,
-        )
-        parts[i] = chunk
-    return re.sub(r"\n{3,}", "\n\n", "".join(parts)).strip()
+    # Transform bundle text only; canonical Markdown is never rewritten.
+    chunks = re.split(r"(```.*?```|`[^`\n]+`)", body, flags=re.DOTALL)
+    for i in range(0, len(chunks), 2):
+        chunks[i] = re.sub(r"\\\\?\[(.*?)\\\\?\]", lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n", chunks[i], flags=re.DOTALL)
+        chunks[i] = re.sub(r"\\\\?\((.*?)\\\\?\)", lambda m: "$" + m.group(1).strip() + "$", chunks[i], flags=re.DOTALL)
+    return re.sub(r"\n{3,}", "\n\n", "".join(chunks)).strip()
 
 
-def clean_markdown_file(path: Path) -> bool:
-    original = path.read_text(encoding="utf-8")
-    lines = original.strip().splitlines()
-
-    if lines and lines[0].startswith("```"):
-        lines = lines[1:]
-    if lines and lines[-1].strip() == "```":
-        lines = lines[:-1]
-    text = "\n".join(lines).strip()
-
-    if text.startswith("---"):
-        parts = text.split("---", 2)
-        if len(parts) == 3:
-            fm = parts[1].strip()
-            body = normalize_latex(parts[2].strip())
-            cleaned = f"---\n{fm}\n---\n\n{body}\n"
-        else:
-            cleaned = normalize_latex(text) + "\n"
-    else:
-        cleaned = normalize_latex(text) + "\n"
-
-    if cleaned != original:
-        path.write_text(cleaned, encoding="utf-8")
-        return True
-    return False
-
-
-def parse_frontmatter(path: Path) -> tuple[dict, str]:
-    text = path.read_text(encoding="utf-8").strip()
-    if text.startswith("---"):
-        parts = text.split("---", 2)
-        if len(parts) == 3:
-            meta = yaml.safe_load(parts[1]) or {}
-            return meta, parts[2].strip()
-    return {}, text
-
-
-def collect_markdown(directory: Path, cleaned_files: list[Path]) -> list[tuple[Path, dict, str]]:
+def collect(directory: Path):
     if not directory.exists():
         return []
-    entries = []
+    rows = []
     for p in sorted(directory.glob("*.md")):
-        if clean_markdown_file(p):
-            cleaned_files.append(p)
-        entries.append((p, *parse_frontmatter(p)))
-    return entries
-
-
-def filter_course_papers(course_id: str, papers: list[tuple[Path, dict, str]]) -> list[tuple[Path, dict, list[str]]]:
-    matched = []
-    for path, meta, _ in papers:
-        recs = meta.get("recommended_by") or []
-        course_refs = []
-        for r in recs:
-            if r == course_id:
-                course_refs.append("Course")
-            elif isinstance(r, str) and r.startswith(f"{course_id}:"):
-                course_refs.append(r.split(":", 1)[1])
-        if course_refs:
-            matched.append((path, meta, course_refs))
-    return matched
-
-
-def build_course_index(
-    course_dir: Path,
-    course_meta: dict,
-    lectures: list,
-    assignments: list,
-    course_papers: list,
-) -> None:
-    lines = [
-        f"# {course_meta.get('title', course_dir.name)}",
-        "",
-        f"- **Institution:** {course_meta.get('institution', '')}",
-        f"- **Term:** {course_meta.get('term', '')}",
-        f"- **Course URL:** {course_meta.get('url', '')}",
-        "",
-        "## Lectures",
-        "",
-        "| ID | Title | Date | Tags |",
-        "|---|---|---|---|",
-    ]
-    for path, meta, _ in lectures:
-        tags = ", ".join(meta.get("tags", []))
-        lines.append(
-            f"| {meta.get('item_id', '-')} | [{meta.get('title', path.stem)}](lectures/{path.name}) | {meta.get('date', '-')} | {tags} |"
-        )
-
-    lines.extend(["", "## Assignments", "", "| ID | Title | Tags |", "|---|---|---|"])
-    for path, meta, _ in assignments:
-        tags = ", ".join(meta.get("tags", []))
-        lines.append(
-            f"| {meta.get('item_id', '-')} | [{meta.get('title', path.stem)}](assignments/{path.name}) | {tags} |"
-        )
-
-    lines.extend(["", "## Recommended Papers", "", "| Paper | Year | Referenced In | Tags |", "|---|---|---|---|"])
-    for path, meta, refs in course_papers:
-        tags = ", ".join(meta.get("tags", []))
-        lines.append(
-            f"| [{meta.get('title', path.stem)}](../../papers/{path.name}) | {meta.get('year', '-')} | {', '.join(refs)} | {tags} |"
-        )
-
-    (course_dir / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def main() -> None:
-    llms_index = [
-        "# AI & Data Science Knowledge Base",
-        "",
-        "> Multi-course, citation-backed technical notes, foundational papers, and living Data Science playbooks.",
-        "",
-    ]
-    full_chunks = ["# AI & Data Science Knowledge Base (Full Bundle)\n"]
-    total_docs = 0
-    cleaned_files: list[Path] = []
-
-    papers = collect_markdown(PAPERS_DIR, cleaned_files)
-
-    for course_dir in sorted(p for p in COURSES_DIR.iterdir() if p.is_dir()):
-        course_yaml = course_dir / "course.yaml"
-        if not course_yaml.exists():
+        if p.name in {"README.md", "INDEX.md"}:
             continue
-        course_meta = yaml.safe_load(course_yaml.read_text(encoding="utf-8")) or {}
-        course_id = course_meta.get("course_id", course_dir.name)
-        lectures = collect_markdown(course_dir / "lectures", cleaned_files)
-        assignments = collect_markdown(course_dir / "assignments", cleaned_files)
-        course_papers = filter_course_papers(course_id, papers)
+        meta, fm, body = parse_markdown(p)
+        rows.append((p, meta, fm, normalize_latex(body)))
+    return rows
 
-        build_course_index(course_dir, course_meta, lectures, assignments, course_papers)
 
-        llms_index.extend([f"## {course_meta.get('title', course_dir.name)} (`{course_id}`)", ""])
-        for path, meta, body in lectures + assignments:
-            rel = path.as_posix()
-            tags = ", ".join(meta.get("tags", []))
-            llms_index.append(
-                f"- [{meta.get('item_id', '')}: {meta.get('title', path.stem)}]({REPO_RAW_BASE}/{rel}) — tags: {tags}"
-            )
-            full_chunks.append(f"\n---\n\n<!-- source: {rel} -->\n\n{body}\n")
-            total_docs += 1
-        llms_index.append("")
-
+def main():
+    index = ["# AI & Data Science Knowledge Base", "", "> Multi-course, citation-backed technical notes, papers, and playbooks.", ""]
+    full = ["# AI & Data Science Knowledge Base (Full Bundle)", ""]
+    papers = collect(PAPERS)
+    count = 0
+    for course in sorted(p for p in COURSES.iterdir() if p.is_dir()):
+        manifest = course / "course.yaml"
+        if not manifest.exists():
+            continue
+        cm = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
+        cid = cm.get("course_id", course.name)
+        lectures, assignments = collect(course / "lectures"), collect(course / "assignments")
+        cpapers = []
+        for row in papers:
+            refs = row[1].get("recommended_by") or []
+            if isinstance(refs, str):
+                refs = [refs]
+            hits = [r.split(":", 1)[1] if r.startswith(cid + ":") else "Course" for r in refs if isinstance(r, str) and (r == cid or r.startswith(cid + ":"))]
+            if hits:
+                cpapers.append((row, hits))
+        lines = [f"# {cm.get('title', course.name)}", "", f"- **Institution:** {cm.get('institution', '')}", f"- **Term:** {cm.get('term', '')}", f"- **Instructors:** {', '.join(cm.get('instructors', []))}", f"- **Course URL:** {cm.get('url', '')}", "", "## Lectures", "", "| ID | Title | Date | Tags |", "|---|---|---|---|"]
+        for p, m, _, _ in lectures:
+            lines.append(f"| {m.get('item_id', '-')} | [{m.get('title', p.stem)}](lectures/{p.name}) | {m.get('date', '-')} | {', '.join(m.get('tags', []))} |")
+        lines += ["", "## Assignments", "", "| ID | Title | Tags |", "|---|---|---|"]
+        for p, m, _, _ in assignments:
+            lines.append(f"| {m.get('item_id', '-')} | [{m.get('title', p.stem)}](assignments/{p.name}) | {', '.join(m.get('tags', []))} |")
+        lines += ["", "## Recommended Papers", "", "| Paper | Year | Referenced In | Tags |", "|---|---|---|---|"]
+        for (p, m, _, _), refs in cpapers:
+            lines.append(f"| [{m.get('title', p.stem)}](../../papers/{p.name}) | {m.get('year', '-')} | {', '.join(refs)} | {', '.join(m.get('tags', []))} |")
+        (course / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        index += [f"## {cm.get('title', course.name)} ({cid})", ""]
+        for p, m, fm, body in lectures + assignments:
+            rel = p.as_posix()
+            index.append(f"- [{m.get('item_id', '')}: {m.get('title', p.stem)}]({RAW}/{rel}) — tags: {', '.join(m.get('tags', []))}")
+            full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
+            count += 1
     if papers:
-        llms_index.extend(["## Recommended Papers", ""])
-        for path, meta, body in papers:
-            rel = path.as_posix()
-            recs = ", ".join(meta.get("recommended_by", []))
-            tags = ", ".join(meta.get("tags", []))
-            llms_index.append(
-                f"- [{meta.get('title', path.stem)} ({meta.get('year', '')})]({REPO_RAW_BASE}/{rel}) — recommended by: {recs} | tags: {tags}"
-            )
-            full_chunks.append(f"\n---\n\n<!-- source: {rel} -->\n\n{body}\n")
-            total_docs += 1
-        llms_index.append("")
-
-    playbooks = collect_markdown(PLAYBOOKS_DIR, cleaned_files)
+        index += ["## Recommended Papers", ""]
+        for p, m, fm, body in papers:
+            rel = p.as_posix()
+            refs = m.get("recommended_by") or []
+            if isinstance(refs, str):
+                refs = [refs]
+            index.append(f"- [{m.get('title', p.stem)} ({m.get('year', '')})]({RAW}/{rel}) — recommended by: {', '.join(refs)}")
+            full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
+            count += 1
+    playbooks = collect(PLAYBOOKS)
     if playbooks:
-        llms_index.extend(["## Living Data Science Playbooks", ""])
-        for path, meta, body in playbooks:
-            rel = path.as_posix()
-            llms_index.append(f"- [{meta.get('title', path.stem)}]({REPO_RAW_BASE}/{rel})")
-            full_chunks.append(f"\n---\n\n<!-- source: {rel} -->\n\n{body}\n")
-            total_docs += 1
-        llms_index.append("")
-
-    Path("llms.txt").write_text("\n".join(llms_index).strip() + "\n", encoding="utf-8")
-    Path("llms-full.txt").write_text("\n".join(full_chunks).strip() + "\n", encoding="utf-8")
-    if cleaned_files:
-        print(f"Auto-cleaned {len(cleaned_files)} file(s): {', '.join(p.name for p in cleaned_files)}")
-    print(f"Built bundles from {total_docs} document(s): INDEX.md, llms.txt, llms-full.txt")
+        index += ["## Playbooks", ""]
+        for p, m, fm, body in playbooks:
+            rel = p.as_posix()
+            index.append(f"- [{m.get('title', p.stem)}]({RAW}/{rel})")
+            full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
+            count += 1
+    Path("llms.txt").write_text("\n".join(index).rstrip() + "\n", encoding="utf-8")
+    Path("llms-full.txt").write_text("\n".join(full).rstrip() + "\n", encoding="utf-8")
+    print(f"Built {count} documents. Canonical Markdown sources were not modified.")
 
 
 if __name__ == "__main__":
