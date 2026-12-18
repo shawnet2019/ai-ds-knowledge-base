@@ -10,7 +10,7 @@ item_id: "<from metadata>"
 title: "<exact lecture title>"
 date: "<from metadata>"
 video_url: "<from metadata or null>"
-slide_url: "<from metadata or null>"
+slides_url: "<from metadata or null>"
 tags: [<3-6 lowercase kebab-case topic tags>]
 ---
 ~~~
@@ -23,4 +23,6 @@ tags: [<3-6 lowercase kebab-case topic tags>]
 Rules:
 - Do not invent facts, benchmarks, or timestamps not present in the attached sources.
 - Prefer concrete mechanics, equations, and system trade-offs over high-level fluff.
-- Output raw Markdown inside a single code block so it can be copied and saved directly as a `.md` file.
+- Use GitHub-compatible LaTeX math delimiters (`$...$` for inline math and `$$...$$` for display math) rather than `\(...\)` or `\[...\]`.
+- Do not overload `slides_url` with a paper or technical report; use `primary_paper_url` or `reference_urls` instead (see `docs/METADATA_SCHEMA.md`).
+- Output raw Markdown inside a single code block so it can be copied and saved directly as a `.md` file (strip the outer fence when saving).

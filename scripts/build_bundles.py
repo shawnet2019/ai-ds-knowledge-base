@@ -23,10 +23,20 @@ def parse_markdown(path: Path):
 
 def normalize_latex(body: str) -> str:
     # Transform bundle text only; canonical Markdown is never rewritten.
-    chunks = re.split(r"(```.*?```|`[^`\n]+`)", body, flags=re.DOTALL)
+    chunks = re.split(r"(```.*?```|`[^`\n]+`|\$\$.*?\$\$)", body, flags=re.DOTALL)
     for i in range(0, len(chunks), 2):
-        chunks[i] = re.sub(r"\\\\?\[(.*?)\\\\?\]", lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n", chunks[i], flags=re.DOTALL)
-        chunks[i] = re.sub(r"\\\\?\((.*?)\\\\?\)", lambda m: "$" + m.group(1).strip() + "$", chunks[i], flags=re.DOTALL)
+        chunks[i] = re.sub(
+            r"(?<!\\)\\\[(.*?)(?<!\\)\\\]",
+            lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n",
+            chunks[i],
+            flags=re.DOTALL,
+        )
+        chunks[i] = re.sub(
+            r"(?<!\\)\\\((.*?)(?<!\\)\\\)",
+            lambda m: "$" + m.group(1).strip() + "$",
+            chunks[i],
+            flags=re.DOTALL,
+        )
     return re.sub(r"\n{3,}", "\n\n", "".join(chunks)).strip()
 
 
@@ -78,6 +88,7 @@ def main():
             index.append(f"- [{m.get('item_id', '')}: {m.get('title', p.stem)}]({RAW}/{rel}) — tags: {', '.join(m.get('tags', []))}")
             full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
             count += 1
+        index.append("")
     if papers:
         index += ["## Recommended Papers", ""]
         for p, m, fm, body in papers:
@@ -85,9 +96,12 @@ def main():
             refs = m.get("recommended_by") or []
             if isinstance(refs, str):
                 refs = [refs]
-            index.append(f"- [{m.get('title', p.stem)} ({m.get('year', '')})]({RAW}/{rel}) — recommended by: {', '.join(refs)}")
+            tags = ", ".join(m.get("tags", []))
+            tag_suffix = f" | tags: {tags}" if tags else ""
+            index.append(f"- [{m.get('title', p.stem)} ({m.get('year', '')})]({RAW}/{rel}) — recommended by: {', '.join(refs)}{tag_suffix}")
             full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
             count += 1
+        index.append("")
     playbooks = collect(PLAYBOOKS)
     if playbooks:
         index += ["## Playbooks", ""]

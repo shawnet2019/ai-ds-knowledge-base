@@ -4,7 +4,9 @@ item_id: "L09"
 title: "Training 2: Reinforcement Learning Basics"
 date: "Tue, Sep 22"
 video_url: "https://www.youtube.com/watch?v=paAcPaaYZGM&list=PLSN0qpDfUvTM&index=9"
-slide_url: "https://cmu-l3.github.io/anlp-spring2026/static_files/anlp-s2026-16-rl.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-09-rl-basics.pdf"
+reference_urls:
+  - "https://cmu-l3.github.io/anlp-spring2026/static_files/anlp-s2026-16-rl.pdf"
 tags: [reinforcement-learning, policy-gradient, reinforce, rest-em, grpo, dr-grpo]
 ---
 
@@ -210,6 +212,7 @@ When every rollout in a group fails ($R = 0$ for all $G$; task too hard) or ever
 * **Evaluation Criteria:** Track **expected task return / pass rate** on held-out live environment rollouts (not offline teacher-forced perplexity) [07:59](https://youtu.be/paAcPaaYZGM?t=479), **within-group reward variance** (fraction of non-degenerate groups with $0 < \bar{R}_G < 1$) [74:20](https://youtu.be/paAcPaaYZGM?t=4460), **response length split by outcome** (to detect verbose failure drift from length bias) [72:27](https://youtu.be/paAcPaaYZGM?t=4347), and **gradient variance / stability** across training steps [55:13](https://youtu.be/paAcPaaYZGM?t=3313).
 
 ## Key Readings & References
+* [CMU ANLP Spring 2026 — Reinforcement Learning Slides](https://cmu-l3.github.io/anlp-spring2026/static_files/anlp-s2026-16-rl.pdf) — Companion CMU slide deck cited by `[Slide ...]` numbers throughout this note alongside the 11-768 lecture recording.
 * [ReST](https://arxiv.org/abs/2308.08998) — Introduces Reinforced Self-Training, an iterative grow-and-improve expert iteration loop that samples trajectories from the current policy, filters by reward threshold, and updates via SFT [27:05](https://youtu.be/paAcPaaYZGM?t=1625).
 * [ReST-EM](https://arxiv.org/abs/2312.06585) — Formulates iterative reward-filtered self-training as Expectation-Maximization (E-step trajectory generation/filtering, M-step SFT maximization) for reasoning and verifiable-reward domains [27:39](https://youtu.be/paAcPaaYZGM?t=1659).
 * [DeepSeekMath](https://arxiv.org/abs/2402.03300) — Introduces Group Relative Policy Optimization (GRPO), replacing the separate value/critic network with within-prompt group-averaged rollout baselines for compute-efficient LLM RL [65:20](https://youtu.be/paAcPaaYZGM?t=3920) [Slide 46].

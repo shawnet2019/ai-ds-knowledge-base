@@ -1,23 +1,23 @@
 # Knowledge Base Quality and Retrieval Roadmap
 
-## Implemented in this branch
+## Completed quality & audit items
 - Bundle generation reads canonical Markdown without rewriting source files.
-- YAML frontmatter is retained in the full bundle.
-- Course indexes are generated from canonical lecture and assignment metadata.
-- Metadata and source URL conventions are documented.
-- A first-pass frontmatter validator and unit tests are included.
+- YAML frontmatter is retained in `llms-full.txt`, and bundles/indexes are regenerated with the updated pipeline.
+- Course indexes are generated from canonical lecture, assignment, and recommended-paper metadata.
+- Metadata and source URL conventions are documented (`docs/METADATA_SCHEMA.md`).
+- First-pass frontmatter validator, unit tests, and GitHub Actions CI are enabled.
+- Fixed `adapters/cmu_11768.py` so external paper/report PDFs and secondary YouTube references no longer overwrite `slide_url` or recording `video_url` (fixing L03, L08, L09, L11, L13, L14, and L16).
+- Audited `L11` equations against the primary lecture transcript: clarified undiscounted ($\gamma = 1$) vs. general discounted TD error and GAE formulas, and distinguished $\mathcal{O}(T)$ variance growth from $\mathcal{O}(\sqrt{T})$ standard-deviation growth for summed IID log importance weights.
+- Audited `L03`, `L08`, `L09`, `L11`, and `L13` metadata and citations so companion technical reports/papers are stored under `primary_paper_url` / `reference_urls` rather than overloaded into `slide_url` / `[Slide N]`.
+- Hardened `normalize_latex()` in `scripts/build_bundles.py` to leave existing `$$...$$` display math blocks (such as `\\[6pt]` line breaks) untouched.
 
-## Required manual source audit
-- Verify every equation in L11 against the original slides/transcript.
-- Confirm whether its TD-error definition assumes gamma = 1; otherwise include the discount factor.
-- Verify the GAE expression includes conventional (gamma × lambda)^l weighting.
-- Distinguish variance (typically linear in sequence length under independent increments) from standard deviation (typically square-root growth).
-- Confirm L11 and L13 source URLs identify the correct source type; a technical report must not be labelled as lecture slides.
+## Remaining manual audit
+- Optionally cross-check `L03`, `L08`, `L09`, `L11`, and `L13` against their newly resolved `cmu-agents.com/slides/*.pdf` decks if any slide-only figures were omitted when those notes were originally synthesized from transcripts + companion papers.
 
 ## Next engineering increments
 1. Add URL reachability checks with retries, caching, and offline mode.
 2. Validate course manifests and document-type-specific schemas.
-3. Add CI for tests, note validation, and deterministic bundle builds.
+3. Add deterministic bundle build check to CI.
 4. Add SQLite FTS5 or DuckDB full-text retrieval, then embeddings and hybrid search.
 5. Create a golden retrieval set with expected source documents and citation requirements.
 6. Add cross-course concept pages only when supported by multiple canonical sources.

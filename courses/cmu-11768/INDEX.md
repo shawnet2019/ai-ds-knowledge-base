@@ -2,6 +2,7 @@
 
 - **Institution:** Carnegie Mellon University
 - **Term:** Fall 2026
+- **Instructors:** Graham Neubig, Daniel Fried
 - **Course URL:** https://www.cmu-agents.com/#/schedule
 
 ## Lectures
