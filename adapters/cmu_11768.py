@@ -8,9 +8,37 @@ import yaml
 from playwright.async_api import async_playwright
 
 from adapters.base import BaseAdapter, CourseItem, CourseManifest, CourseMetadata, slugify
+from adapters.link_classifier import classify_schedule_links
 
 BASE_URL = "https://www.cmu-agents.com"
 COURSE_YAML = Path("courses/cmu-11768/course.yaml")
+
+
+def parse_schedule_card(card: dict, lec_num: int) -> CourseItem | None:
+    lines = card["lines"]
+    if len(lines) < 2:
+        return None
+
+    date_str = lines[0]
+    title = lines[1]
+
+    slide_url, video_url, extra_urls = classify_schedule_links(card["links"], BASE_URL)
+
+    # Skip non-lecture calendar entries (e.g., holidays, project hours) with no media
+    if not slide_url and not video_url:
+        return None
+
+    return CourseItem(
+        item_id=f"L{lec_num:02d}",
+        kind="lecture",
+        number=lec_num,
+        title=title,
+        slug=f"{lec_num:02d}_{slugify(title)}",
+        date=date_str,
+        slide_url=slide_url,
+        video_url=video_url,
+        extra_urls=extra_urls,
+    )
 
 
 class CMU11768Adapter(BaseAdapter):
@@ -36,7 +64,7 @@ class CMU11768Adapter(BaseAdapter):
                             .map(s => s.trim())
                             .filter(Boolean);
                         const links = Array.from(card.querySelectorAll('a')).map(a => ({
-                            text: a.innerText.trim(),
+                            text: (a.innerText || a.textContent || '').trim(),
                             href: a.href
                         }));
                         return { lines, links };
@@ -70,48 +98,11 @@ class CMU11768Adapter(BaseAdapter):
         # Parse lectures from schedule cards
         lec_num = 0
         for card in raw_cards:
-            lines = card["lines"]
-            if len(lines) < 2:
+            item = parse_schedule_card(card, lec_num + 1)
+            if item is None:
                 continue
-
-            date_str = lines[0]
-            title = lines[1]
-
-            slide_url: str | None = None
-            video_url: str | None = None
-            extra_urls: dict[str, str] = {}
-
-            for link in card["links"]:
-                href = link["href"]
-                label = link["text"]
-                lower_label = label.lower()
-                if not href or href.startswith(f"{BASE_URL}/#/"):
-                    continue
-                if href.endswith(".pdf") or "slides" in lower_label:
-                    slide_url = href
-                elif "youtube.com" in href or "youtu.be" in href or "recording" in lower_label:
-                    video_url = href
-                elif label:
-                    extra_urls[label] = href
-
-            # Skip non-lecture calendar entries (e.g., holidays, project hours) with no media
-            if not slide_url and not video_url:
-                continue
-
             lec_num += 1
-            items.append(
-                CourseItem(
-                    item_id=f"L{lec_num:02d}",
-                    kind="lecture",
-                    number=lec_num,
-                    title=title,
-                    slug=f"{lec_num:02d}_{slugify(title)}",
-                    date=date_str,
-                    slide_url=slide_url,
-                    video_url=video_url,
-                    extra_urls=extra_urls,
-                )
-            )
+            items.append(item)
 
         # Parse GitHub assignments (deduplicated by repo URL)
         seen_repos: set[str] = set()

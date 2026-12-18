@@ -1,9 +1,18 @@
 # AI & Data Science Knowledge Base (Full Bundle)
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/01_course_overview_what_is_an_agent.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L01"
+title: "Course Overview: What Is an Agent?"
+date: "Tue, Aug 25"
+video_url: "https://www.youtube.com/watch?v=UwfjzyLnvMg&list=PLSN0qpDfUvTM&index=1"
+slide_url: "https://www.cmu-agents.com/slides/lecture-01-agents.pdf"
+tags: [ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems]
+---
 
 # L01: Course Overview: What Is an Agent?
 
@@ -88,10 +97,19 @@ An agent in production spans five distinct infrastructure layers [51:52](https:/
 * [ReAct](https://arxiv.org/abs/2210.03629) — Introduced the foundational Reasoning + Acting loop interleaving chain-of-thought traces with environment actions and observations [24:32](https://youtu.be/UwfjzyLnvMg?t=1472).
 * [Mini-SWE-Agent](https://github.com/swe-agent/mini-swe-agent) — Minimalist ReAct-loop coding agent implementation (`run`, `step`, `query`, `execute_actions`) achieving strong SWE-bench performance [26:57](https://youtu.be/UwfjzyLnvMg?t=1617).
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/02_agent_capabilities_1_tool_use.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L02"
+title: "Agent Capabilities 1: Tool Use"
+date: "Thu, Aug 27"
+video_url: "https://www.youtube.com/watch?v=jXChFB4JSyw&list=PLSN0qpDfUvTM&index=2"
+slide_url: "https://www.cmu-agents.com/slides/lecture-02-tool-use.pdf"
+tags: [tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation]
+---
 
 # L02: Agent Capabilities 1: Tool Use
 
@@ -191,10 +209,20 @@ Production evaluation must also measure **Efficiency** (latency, calls, tokens, 
 * [Toolformer](https://arxiv.org/abs/2302.04761) — *(Not directly discussed in the lecture.)*
 * [XGrammar](https://arxiv.org/abs/2411.15100) — Introduces byte-level pushdown automata with adaptive token mask caching and persistent stacks for fast grammar-constrained decoding [32:38](https://youtu.be/jXChFB4JSyw?t=1958), [33:36](https://youtu.be/jXChFB4JSyw?t=2016).
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/03_agent_capabilities_2_context_management_for_long_context_age.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L03"
+title: "Agent Capabilities 2: Context Management for Long-Context Agents"
+date: "Tue, Sep 1"
+video_url: "https://www.youtube.com/watch?v=AiwCCvFW1uE&list=PLSN0qpDfUvTM&index=3"
+slides_url: "https://www.cmu-agents.com/slides/lecture-03-long-context.pdf"
+primary_paper_url: "https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf"
+tags: [long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding]
+---
 
 # L03: Agent Capabilities 2: Context Management for Long-Context Agents
 
@@ -280,13 +308,22 @@ When trajectories exceed the effective context window or cost budget, **context 
 * **Evaluation Criteria:** Do not rely solely on single-turn or synthetic long-context benchmarks (RULER, HELMET, or standard SWE-bench); evaluate compaction and long-context policies on **multi-turn trajectories with mid-session user instructions** and in-the-wild production traces [73:38](https://youtu.be/AiwCCvFW1uE?t=4418), [73:53](https://youtu.be/AiwCCvFW1uE?t=4433). Track TTFT, TPOT, throughput, cache hit rate ($\ge 90\%$), and task completion after compaction [08:01](https://youtu.be/AiwCCvFW1uE?t=481), [55:53](https://youtu.be/AiwCCvFW1uE?t=3353).
 
 ## Key Readings & References
-* [NVIDIA Nemotron 3 Ultra Technical Report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf) — Attached slide/reference document detailing hybrid Mamba-Attention MoE architecture, 1M-token long-context extension, SSM/KV cache quantization, workspace-based search context management, and inference disaggregation.
+* [NVIDIA Nemotron 3 Ultra Technical Report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf) — Companion technical report detailing hybrid Mamba-Attention MoE architecture, 1M-token long-context extension, SSM/KV cache quantization, workspace-based search context management, and inference disaggregation.
 * *(No additional reference links were specified in the item metadata.)*
-
 
 ---
 
 <!-- source: courses/cmu-11768/lectures/04_agent_capabilities_3_skills_and_memory.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L04"
+title: "Agent Capabilities 3: Skills and Memory"
+date: "Thu, Sep 3"
+video_url: "https://www.youtube.com/watch?v=6zigF2a-2Pw&list=PLSN0qpDfUvTM&index=4"
+slide_url: "https://www.cmu-agents.com/slides/lecture-04-memory-and-skills.pdf"
+tags: [agent-memory, agent-skills, progressive-disclosure, skill-induction, workflow-memory, memory-consolidation]
+---
 
 # L04: Agent Capabilities 3: Skills and Memory
 
@@ -446,10 +483,19 @@ Designing a production skill system requires balancing four tensions—*exact ep
 * [Agent Skill Induction (ASI)](https://arxiv.org/abs/2504.06821) — Induces executable Python tool functions validated by re-running rewritten trajectories, raising WebArena checkpoint success to 80.2% while cutting steps per task from 24.5 to 15.0 [57:36](https://youtu.be/6zigF2a-2Pw?t=3456), [62:48](https://youtu.be/6zigF2a-2Pw?t=3768) [Slides 29–30, 32–34].
 * [ReasoningBank](https://arxiv.org/abs/2509.25140) — Distills high-level textual strategies from both successes and failures (49.7% vs. 46.5% success-only on WebArena shopping) and analyzes judge calibration sensitivity and over-retrieval degradation [66:47](https://youtu.be/6zigF2a-2Pw?t=4007), [68:50](https://youtu.be/6zigF2a-2Pw?t=4130), [70:46](https://youtu.be/6zigF2a-2Pw?t=4246) [Slides 38–41].
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/05_agent_capabilities_4_planning_task_decomposition_and_multi_a.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L05"
+title: "Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination"
+date: "Tue, Sep 8"
+video_url: "https://www.youtube.com/watch?v=S8v-dR4s29M&list=PLSN0qpDfUvTM&index=5"
+slide_url: "https://www.cmu-agents.com/slides/lecture-05-planning.pdf"
+tags: [agent-planning, task-decomposition, multi-agent-coordination, replanning, long-horizon-agents, plan-and-execute]
+---
 
 # L05: Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination
 
@@ -663,10 +709,19 @@ Explicit plans also serve as mechanisms for safety, human steering, and constrai
 * [Recursive Agent Optimization (RAO)](https://arxiv.org/abs/2605.06639) — End-to-end RL training of agents that write async Python code to recursively spawn isolated subagents and generalize delegation depth to harder tasks.
 * [Multi-Agent Computer Use (MACU)](https://arxiv.org/abs/2606.01533) — Dependency-DAG Manager coordinating parallel VM-backed computer-use subagents with iterative replanning, demonstrating large gains on long-horizon Odysseys tasks.
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/06_domains_1_coding_agents.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L06"
+title: "Domains 1: Coding Agents"
+date: "Thu, Sep 10"
+video_url: "https://www.youtube.com/watch?v=1BWeH1oOM7k&list=PLSN0qpDfUvTM&index=6"
+slide_url: "https://www.cmu-agents.com/slides/lecture-06-coding-agents.pdf"
+tags: [coding-agents, code-models, agent-evaluation, swe-bench, reinforcement-learning, code-world-models]
+---
 
 # L06: Domains 1: Coding Agents
 
@@ -863,10 +918,19 @@ Alongside a policy $\pi(a \mid h)$ that selects actions (e.g., run tests) given 
 * *SWE-bench Multimodal* (Yang et al., 2024), *CodeScout*, *ViBench*, *Commit0*, *ProgramBench*, *SWE-Milestone*, *SWT-Bench* (Mündler et al., 2024), *SWE-Playground*, & *Hybrid-Gym* — Frontend visual/browser verification and full software-lifecycle benchmarks and multi-task synthetic training [Slides 56–72].
 * *CWM* (FAIR CodeGen Team, 2025) & *Code World Models / GIF-MCTS* (Dainese et al., 2024) — Training models on execution traces and synthesizing verified code simulators for planning [Slides 74–79].
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/07_computer_use_agents.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L07"
+title: "Computer Use Agents"
+date: "Tue, Sep 15"
+video_url: "https://www.youtube.com/watch?v=jwGluLrrqjQ&list=PLSN0qpDfUvTM&index=7"
+slide_url: "https://www.cmu-agents.com/slides/lecture-07-computer-use-agents.pdf"
+tags: [computer-use-agents, gui-agents, vision-language-models, agent-evaluation, simulated-environments, reinforcement-learning]
+---
 
 # L07: Computer Use Agents
 
@@ -1027,10 +1091,20 @@ Even as raw CUA capability reaches human parity, four major engineering and rese
 * [CUA-Gym](https://arxiv.org/abs/2605.25624) — Synthesizes 94 resettable mock web apps (+ 16 desktop apps) and 32,112 independently verified RLVR tuples, boosting OSWorld performance from 62.2% to 72.6% via GSPO.
 * [Multi-Agent Computer Use (MACU)](https://arxiv.org/abs/2606.01533) — Dependency-DAG manager orchestrating parallel VM-backed CUA subagents with iterative evidence verification and replanning.
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/08_training_1_supervised_fine_tuning_sft.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L08"
+title: "Training 1: Supervised Fine-Tuning (SFT)"
+date: "Thu, Sep 17"
+video_url: "https://www.youtube.com/watch?v=O3HSU0AoILc&list=PLSN0qpDfUvTM&index=8"
+slides_url: "https://www.cmu-agents.com/slides/lecture-08-sft.pdf"
+primary_paper_url: "https://microsoft.ai/pdf/mai-thinking-1.pdf"
+tags: [supervised-fine-tuning, agent-training, trajectory-distillation, loss-masking, agent-data-protocol, rl-cold-start]
+---
 
 # L08: Training 1: Supervised Fine-Tuning (SFT)
 
@@ -1158,10 +1232,21 @@ Three critical systems failure modes distinguish production agent SFT from toy f
 * [Yueqi Song](https://yueqis.github.io/) — Guest lecturer (CMU) and co-author of **Agent Data Protocol (ADP)**, presenting agentic SFT masking, trajectory filtering, cross-domain multi-source mixtures, and SFT-to-RL handoff [00:00](https://youtu.be/O3HSU0AoILc?t=0), [37:33](https://youtu.be/O3HSU0AoILc?t=2253).
 * [MAI-Thinking-1: Building a Hill-Climbing Machine](https://microsoft.ai/pdf/mai-thinking-1.pdf) — Microsoft AI technical report detailing self-distillation SFT ($\mathcal{O}(1\text{M})$ traces, prompt diversity, multi-checkpoint sampling, dropout $0.15$, $1000\times$ higher MoE load balancing during SFT vs. RL) and Consolidation SFT across STEM, agentic, and helpfulness/safety specialist teachers (Table 10 sample vs. token weights) [20:00](https://youtu.be/O3HSU0AoILc?t=1200), [43:14](https://youtu.be/O3HSU0AoILc?t=2594), [44:59](https://youtu.be/O3HSU0AoILc?t=2699) [MAI-Thinking-1, Sec. 3.1.4–3.1.5 & 3.5, pp. 34–37, 49].
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/09_training_2_reinforcement_learning_basics.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L09"
+title: "Training 2: Reinforcement Learning Basics"
+date: "Tue, Sep 22"
+video_url: "https://www.youtube.com/watch?v=paAcPaaYZGM&list=PLSN0qpDfUvTM&index=9"
+slides_url: "https://www.cmu-agents.com/slides/lecture-09-rl-basics.pdf"
+reference_urls:
+  - "https://cmu-l3.github.io/anlp-spring2026/static_files/anlp-s2026-16-rl.pdf"
+tags: [reinforcement-learning, policy-gradient, reinforce, rest-em, grpo, dr-grpo]
+---
 
 # L09: Training 2: Reinforcement Learning Basics
 
@@ -1365,15 +1450,25 @@ When every rollout in a group fails ($R = 0$ for all $G$; task too hard) or ever
 * **Evaluation Criteria:** Track **expected task return / pass rate** on held-out live environment rollouts (not offline teacher-forced perplexity) [07:59](https://youtu.be/paAcPaaYZGM?t=479), **within-group reward variance** (fraction of non-degenerate groups with $0 < \bar{R}_G < 1$) [74:20](https://youtu.be/paAcPaaYZGM?t=4460), **response length split by outcome** (to detect verbose failure drift from length bias) [72:27](https://youtu.be/paAcPaaYZGM?t=4347), and **gradient variance / stability** across training steps [55:13](https://youtu.be/paAcPaaYZGM?t=3313).
 
 ## Key Readings & References
+* [CMU ANLP Spring 2026 — Reinforcement Learning Slides](https://cmu-l3.github.io/anlp-spring2026/static_files/anlp-s2026-16-rl.pdf) — Companion CMU slide deck cited by `[Slide ...]` numbers throughout this note alongside the 11-768 lecture recording.
 * [ReST](https://arxiv.org/abs/2308.08998) — Introduces Reinforced Self-Training, an iterative grow-and-improve expert iteration loop that samples trajectories from the current policy, filters by reward threshold, and updates via SFT [27:05](https://youtu.be/paAcPaaYZGM?t=1625).
 * [ReST-EM](https://arxiv.org/abs/2312.06585) — Formulates iterative reward-filtered self-training as Expectation-Maximization (E-step trajectory generation/filtering, M-step SFT maximization) for reasoning and verifiable-reward domains [27:39](https://youtu.be/paAcPaaYZGM?t=1659).
 * [DeepSeekMath](https://arxiv.org/abs/2402.03300) — Introduces Group Relative Policy Optimization (GRPO), replacing the separate value/critic network with within-prompt group-averaged rollout baselines for compute-efficient LLM RL [65:20](https://youtu.be/paAcPaaYZGM?t=3920) [Slide 46].
 * [DrGRPO](https://arxiv.org/abs/2503.20783) — Diagnoses difficulty and response-length biases in standard GRPO and removes std-deviation division while normalizing token loss by a constant max length $C$ [71:37](https://youtu.be/paAcPaaYZGM?t=4297).
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/10_domains_3_deep_research_agents.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L10"
+title: "Domains 3: Deep Research Agents"
+date: "Thu, Sep 24"
+video_url: "https://www.youtube.com/watch?v=nKUBrXFQBUM&list=PLSN0qpDfUvTM&index=10"
+slide_url: "https://www.cmu-agents.com/slides/lecture-10-deep-research-agents.pdf"
+tags: [deep-research-agents, rubric-evaluation, reinforcement-learning, evolving-rubrics, reasoning-aware-retrieval, citation-verification]
+---
 
 # L10: Domains 3: Deep Research Agents
 
@@ -1537,15 +1632,25 @@ Passing the entire trajectory including prior retrieved documents *degrades* acc
 * [DR Tulu](https://arxiv.org/abs/2511.19399) — Introduces **Reinforcement Learning with Evolving Rubrics (RLER)** to train DR Tulu-8B directly for open-ended long-form research, matching OpenAI DR (+0.7%) across four benchmarks at ~1000× lower cost per query [36:16](https://youtu.be/nKUBrXFQBUM?t=2176), [40:02](https://youtu.be/nKUBrXFQBUM?t=2402) [Slides 4, 40–45].
 * [AgentIR](https://arxiv.org/abs/2603.04384) — Reasoning-aware 4B dense retriever trained with **DR-Synth** turn-level labels on `current reasoning + query`, substantially improving BrowseComp-Plus accuracy (64.7–68.1%) while reducing search calls across diverse agent backbones [50:41](https://youtu.be/nKUBrXFQBUM?t=3041), [51:28](https://youtu.be/nKUBrXFQBUM?t=3088) [Slides 50–56].
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/11_training_3_advanced_rl_algorithms.md -->
 
+---
+course_id: "cmu-11768"
+item_id: "L11"
+title: "Training 3: Advanced RL Algorithms"
+date: "Tue, Sep 29"
+video_url: "https://www.youtube.com/watch?v=jKx7_fOZRzg&list=PLSN0qpDfUvTM&index=11"
+slides_url: "https://www.cmu-agents.com/slides/lecture-11-rl-advanced.pdf"
+primary_paper_url: "https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf"
+tags: [reinforcement-learning, credit-assignment, async-rl, importance-sampling, reward-shaping, on-policy-distillation]
+---
+
 # L11: Training 3: Advanced RL Algorithms
 
 ## Executive Summary
-Moving agentic reinforcement learning from toy baselines to real multi-turn coding and tool-use environments exposes four recurring failure modes: coarse trajectory-level credit assignment, straggler-induced slowdowns that force off-policy asynchronous training, gradient blow-ups or entropy collapse during policy updates, and noisy or hackable reward verifiers. This lecture systematically pairs each practical failure mode with its algorithmic fix—combining learned value critics (TD error, GAE, and process reward bootstrapping), importance-weighted and clipped async policy updates (PPO, GRPO, CISPO, GSPO, DAPO), KL and entropy regularization, and verifier auditing. To address sparse-reward tasks without inducing reward hacking, the lecture and its companion paper (*Ng, Harada, & Russell, ICML 1999*, provided as `slides.pdf`) contrast ad-hoc auxiliary rewards against **potential-based reward shaping**, which uniquely guarantees policy invariance, before concluding with **on-policy distillation** to transfer stronger teacher distributions without exposure bias.
+Moving agentic reinforcement learning from toy baselines to real multi-turn coding and tool-use environments exposes four recurring failure modes: coarse trajectory-level credit assignment, straggler-induced slowdowns that force off-policy asynchronous training, gradient blow-ups or entropy collapse during policy updates, and noisy or hackable reward verifiers. This lecture systematically pairs each practical failure mode with its algorithmic fix—combining learned value critics (TD error, GAE, and process reward bootstrapping), importance-weighted and clipped async policy updates (PPO, GRPO, CISPO, GSPO, DAPO), KL and entropy regularization, and verifier auditing. To address sparse-reward tasks without inducing reward hacking, the lecture and its companion paper (*Ng, Harada, & Russell, ICML 1999*) contrast ad-hoc auxiliary rewards against **potential-based reward shaping**, which uniquely guarantees policy invariance, before concluding with **on-policy distillation** to transfer stronger teacher distributions without exposure bias.
 
 ## Core Concepts, Diagrams & Architecture
 
@@ -1580,20 +1685,20 @@ $$
 | **Shared Policy Backbone + Linear Value Head** | Lightweight linear projection on top of policy hidden embeddings [13:22](https://youtu.be/jKx7_fOZRzg?t=802) | Negligible extra parameters; single model to train [13:38](https://youtu.be/jKx7_fOZRzg?t=818) | Shared representations must serve both generation and value estimation |
 
 #### Temporal Difference (TD) Error & Generalized Advantage Estimation (GAE)
-Given per-step before/after value estimates, the **TD error** $\delta_t$ measures how much step $t$ improved expected future return—for example, accidentally deleting the codebase drops $V_\phi(h_{t+1})$ to $0$, immediately assigning that single step a large negative $\delta_t$ [17:23](https://youtu.be/jKx7_fOZRzg?t=1043), [17:56](https://youtu.be/jKx7_fOZRzg?t=1076):
+Given per-step before/after value estimates, the **TD error** $\delta_t$ measures how much step $t$ improved expected future return—for example, accidentally deleting the codebase drops $V_\phi(h_{t+1})$ to $0$, immediately assigning that single step a large negative $\delta_t$ [17:23](https://youtu.be/jKx7_fOZRzg?t=1043), [17:56](https://youtu.be/jKx7_fOZRzg?t=1076). Because finite-horizon episodic LLM rollouts typically assume an undiscounted return ($\gamma = 1$), the lecture presents the undiscounted TD error (with the general discounted MDP form $\delta_t = r_t + \gamma V_\phi(h_{t+1}) - V_\phi(h_t)$):
 
 $$
-\delta_t = r_t + V_\phi(h_{t+1}) - V_\phi(h_t)
+\delta_t = r_t + V_\phi(h_{t+1}) - V_\phi(h_t) \qquad (\text{general: } \delta_t = r_t + \gamma V_\phi(h_{t+1}) - V_\phi(h_t))
 $$
 
-**Generalized Advantage Estimation (GAE)** (used in PPO) forms an exponentially $\lambda$-weighted sum of current and future TD errors [18:26](https://youtu.be/jKx7_fOZRzg?t=1106):
+**Generalized Advantage Estimation (GAE)** (used in PPO) forms an exponentially weighted sum of current and future TD errors [18:26](https://youtu.be/jKx7_fOZRzg?t=1106). Under the lecture's undiscounted episodic convention ($\gamma = 1$), the decay factor is $\lambda^l$ (in general discounted MDPs, $(\gamma \lambda)^l$):
 
 $$
-\hat{A}_t^{\text{GAE}} = \sum_{l=0}^{T-t-1} \lambda^l \delta_{t+l}
+\hat{A}_t^{\text{GAE}} = \sum_{l=0}^{T-t-1} (\gamma \lambda)^l \delta_{t+l} \;\xrightarrow{\gamma = 1}\; \sum_{l=0}^{T-t-1} \lambda^l \delta_{t+l}
 $$
 
 * **Intuition:** Even if step 3 appears locally positive ($\delta_3 \gt 0$), if it sets up two bad subsequent turns, the discounted future negative TD errors pull $\hat{A}_3$ downward [19:21](https://youtu.be/jKx7_fOZRzg?t=1161).
-* **Telescoping at $\lambda = 1$:** A very common PPO hyperparameter choice is $\lambda = 1$ (no temporal decay), where intermediate $V_\phi$ terms cancel pairwise and the sum reduces to final reward minus initial value $R_t - V_\phi(h_t)$ [21:19](https://youtu.be/jKx7_fOZRzg?t=1279). Use $\lambda \lt 1$ when you trust your critic's accuracy and/or have dense intermediate rewards (e.g., rubrics) [21:59](https://youtu.be/jKx7_fOZRzg?t=1319).
+* **Telescoping at $\gamma = 1, \lambda = 1$:** A very common PPO hyperparameter choice in LLM RL is $\lambda = 1$ (with $\gamma = 1$, i.e., no temporal decay), where intermediate $V_\phi$ terms cancel pairwise and the sum reduces to final reward-to-go minus initial value $R_t - V_\phi(h_t)$ [21:19](https://youtu.be/jKx7_fOZRzg?t=1279). Use $\lambda \lt 1$ when you trust your critic's accuracy and/or have dense intermediate rewards (e.g., rubrics) [21:59](https://youtu.be/jKx7_fOZRzg?t=1319).
 * **Process Reward Models (PRMs):** Unlike online critics learned alongside RL, PRMs are trained *a priori* on human or synthetic step-level annotations (e.g., OpenAI's *Let's Verify Step by Step*) [22:36](https://youtu.be/jKx7_fOZRzg?t=1356). Although less widely used standalone today because critics emerge during RL, PRMs remain valuable for **bootstrapping** an initial value function to accelerate early training [23:20](https://youtu.be/jKx7_fOZRzg?t=1400).
 
 ### 3. Asynchronous RL, Off-Policyness, Importance Sampling & Clipping
@@ -1625,7 +1730,7 @@ $$
 For example, if a correct edit has $\pi_\theta = 0.7$ and $\pi_\mu = 0.4$, its weight is $0.7 / 0.4 = 1.75$ (upweighted), whereas an action less likely under $\pi_\theta$ might receive weight $0.5$ (downweighted) [29:58](https://youtu.be/jKx7_fOZRzg?t=1798).
 
 However, raw importance weights explode on long agent trajectories:
-* **Length scaling:** Real agentic rollouts easily reach **50,000–60,000 tokens** [30:47](https://youtu.be/jKx7_fOZRzg?t=1847). Even tiny per-token probability shifts compound multiplicatively, and earlier actions shift later histories [32:20](https://youtu.be/jKx7_fOZRzg?t=1940). Under an IID approximation, the variance/spread of the summed log importance weight grows roughly with $\sqrt{T}$—an empirical pattern confirmed on reasoning trajectories in **CTPO** [31:29](https://youtu.be/jKx7_fOZRzg?t=1889), [32:00](https://youtu.be/jKx7_fOZRzg?t=1920).
+* **Length scaling:** Real agentic rollouts easily reach **50,000–60,000 tokens** [30:47](https://youtu.be/jKx7_fOZRzg?t=1847). Even tiny per-token probability shifts compound multiplicatively, and earlier actions shift later histories [32:20](https://youtu.be/jKx7_fOZRzg?t=1940). Under an IID approximation across $T$ tokens, the **variance** of the summed log importance weight grows linearly as $\mathcal{O}(T)$, so its **standard deviation** (typical spread) grows as $\mathcal{O}(\sqrt{T})$—matching the empirical $\sqrt{T}$ spread scaling reported on reasoning trajectories in **CTPO** *(the lecture informally says "variance" for this $\sqrt{T}$ scaling at [31:40](https://youtu.be/jKx7_fOZRzg?t=1900))* [31:29](https://youtu.be/jKx7_fOZRzg?t=1889), [32:00](https://youtu.be/jKx7_fOZRzg?t=1920).
 * **Empirical off-policy spike:** In a lab experiment (TA Aditya) tracking the maximum batch importance weight during async RL, bounding **max off-policyness** (intervening policy updates between $\pi_\mu$ and $\pi_\theta$) to $1$ kept weights controlled, whereas allowing max off-policyness $= 3$ produced a single importance weight spike of **$\sim 1{,}400$** at step 17 [34:51](https://youtu.be/jKx7_fOZRzg?t=2091), [35:58](https://youtu.be/jKx7_fOZRzg?t=2158).
 * **Collapse symptoms:** An unmitigated spike triggers a massive gradient step that causes degenerate behavior—infinite token repetition or abruptly ultra-long/ultra-short outputs—from which RL rarely recovers because rewards and advantages vanish [39:39](https://youtu.be/jKx7_fOZRzg?t=2379).
 
@@ -1677,34 +1782,34 @@ Under-specified verifiers (highlighted by **SWE-bench++** [50:10](https://youtu.
 To catch silent regressions or infrastructure crashes, pair training reward tracking with **held-out unseen task evaluations**, cost/infra monitoring, and periodic **trajectory auditing** (which can be automated by an LLM monitoring agent) [54:24](https://youtu.be/jKx7_fOZRzg?t=3264), [55:02](https://youtu.be/jKx7_fOZRzg?t=3302).
 
 ### 5. Partial Rewards, Auxiliary Rewards & Potential-Based Reward Shaping
-*(Note: The `slides.pdf` linked in L11's metadata is the foundational companion paper by Ng, Harada, & Russell, ICML 1999, "Policy invariance under reward transformations: Theory and application to reward shaping", which provides the formal theory behind the lecture's reward-shaping discussion.)*
+*(Note: The companion paper by Ng, Harada, & Russell, ICML 1999, "Policy invariance under reward transformations: Theory and application to reward shaping", provides the formal theory behind the lecture's reward-shaping discussion.)*
 
 When tasks are too hard for initial binary pass rates, practitioners often introduce **partial rewards** (e.g., $\frac{\text{tests passed}}{\text{total tests}}$) to create non-zero GRPO variance [56:13](https://youtu.be/jKx7_fOZRzg?t=3373), [56:55](https://youtu.be/jKx7_fOZRzg?t=3415). However, ad-hoc auxiliary rewards frequently divert optimization away from true task quality [57:25](https://youtu.be/jKx7_fOZRzg?t=3445):
 * **Browser-use bonus (GPT-5.1):** Rewarding web browser usage caused the model to open a browser, navigate to an online calculator, and spend $\sim 5$ extra seconds computing trivial arithmetic like $1 + 2$ [57:58](https://youtu.be/jKx7_fOZRzg?t=3478).
 * **Character-training persona bonus ("Goblins"):** Giving a small LLM-judge bonus for a "nerdy" persona caused the judge to over-reward words like `"goblin"` and `"gremlin"`, amplifying into frequent unprompted references to "coding goblins" [58:32](https://youtu.be/jKx7_fOZRzg?t=3512).
-* **Classic RL positive-cycle bugs (`slides.pdf`):** Rewarding a simulated bicycle for moving toward the goal without penalizing moving away caused it to ride in tiny circles near the start (Randløv & Alstrøm, 1998); rewarding a soccer robot for touching the ball caused it to "vibrate" next to the ball (Andre & Teller) `[slides.pdf, pp. 2, 4]`.
+* **Classic RL positive-cycle bugs (Ng et al., ICML 1999):** Rewarding a simulated bicycle for moving toward the goal without penalizing moving away caused it to ride in tiny circles near the start (Randløv & Alstrøm, 1998); rewarding a soccer robot for touching the ball caused it to "vibrate" next to the ball (Andre & Teller) [Ng et al., ICML 1999, pp. 2, 4].
 
 #### Potential-Based Reward Shaping (Ng, Harada, & Russell, ICML 1999)
-Consider an MDP $M = (S, A, T, \gamma, R)$ transformed into $M' = (S, A, T, \gamma, R + F)$ by adding a bounded shaping reward $F : S \times A \times S \to \mathbb{R}$ `[slides.pdf, p. 3]`. Because positive-reward cycles ($F(s_1, a_1, s_2) + \dots + F(s_n, a_n, s_1) \gt 0$) distract the agent, **Theorem 1** proves that without prior knowledge of $T$ and $R$, optimal policy invariance is guaranteed **if and only if** $F$ is a **potential-based shaping function** derived from a bounded state potential $\Phi : S \to \mathbb{R}$ `[slides.pdf, p. 4]`:
+Consider an MDP $M = (S, A, T, \gamma, R)$ transformed into $M' = (S, A, T, \gamma, R + F)$ by adding a bounded shaping reward $F : S \times A \times S \to \mathbb{R}$ [Ng et al., ICML 1999, p. 3]. Because positive-reward cycles ($F(s_1, a_1, s_2) + \dots + F(s_n, a_n, s_1) \gt 0$) distract the agent, **Theorem 1** proves that without prior knowledge of $T$ and $R$, optimal policy invariance is guaranteed **if and only if** $F$ is a **potential-based shaping function** derived from a bounded state potential $\Phi : S \to \mathbb{R}$ [Ng et al., ICML 1999, p. 4]:
 
 $$
 F(s, a, s') = \gamma \Phi(s') - \Phi(s)
 $$
 
-(with $\Phi(s_0) = 0$ at absorbing state $s_0$ when $\gamma = 1$; for Semi-Markov MDPs with action duration $\tau$ and discount rate $\beta$, this generalizes to $F(s, a, s', \tau) = e^{-\beta \tau}\Phi(s') - \Phi(s)$ `[slides.pdf, pp. 5, 8]`).
+(with $\Phi(s_0) = 0$ at absorbing state $s_0$ when $\gamma = 1$; for Semi-Markov MDPs with action duration $\tau$ and discount rate $\beta$, this generalizes to $F(s, a, s', \tau) = e^{-\beta \tau}\Phi(s') - \Phi(s)$ [Ng et al., ICML 1999, pp. 5, 8]).
 
-* **Corollary 2 & Near-Optimal Robustness (`[slides.pdf, p. 5]`):** For every policy $\pi$ (and optimal policy $\pi^*$), value and Q-functions simply shift by a state-only constant $-\Phi(s)$, leaving $\arg\max_{a} Q^*_{M'}(s, a)$ invariant and preserving $\epsilon$-near-optimal policies:
+* **Corollary 2 & Near-Optimal Robustness ([Ng et al., ICML 1999, p. 5]):** For every policy $\pi$ (and optimal policy $\pi^*$), value and Q-functions simply shift by a state-only constant $-\Phi(s)$, leaving $\arg\max_{a} Q^*_{M'}(s, a)$ invariant and preserving $\epsilon$-near-optimal policies:
 
 $$
 Q^*_{M'}(s, a) = Q^*_M(s, a) - \Phi(s), \qquad V^*_{M'}(s) = V^*_M(s) - \Phi(s)
 $$
 
-* **Ideal Choice & Practical Heuristics (`[slides.pdf, pp. 6–8]`):** Setting $\Phi(s) = V^*_M(s)$ yields $V^*_{M'}(s) \equiv 0$, simplifying learning; even crude approximations dramatically accelerate convergence over unshaped RL:
+* **Ideal Choice & Practical Heuristics ([Ng et al., ICML 1999, pp. 6–8]):** Setting $\Phi(s) = V^*_M(s)$ yields $V^*_{M'}(s) \equiv 0$, simplifying learning; even crude approximations dramatically accelerate convergence over unshaped RL:
 
-| Domain (`slides.pdf`) | Potential Heuristic $\Phi(s)$ | Key Empirical Result (40-Run Sarsa Averages) |
+| Domain (Ng et al., ICML 1999) | Potential Heuristic $\Phi(s)$ | Key Empirical Result (40-Run Sarsa Averages) |
 | :--- | :--- | :--- |
-| **$10 \times 10$ & $50 \times 50$ Grid-World** *(80% intended / 20% random move, $-1$ step cost)* | Distance heuristic $\Phi_0(s) = -\frac{\text{manhattan}(s, \text{goal})}{0.8}$ and crude $0.5\,\Phi_0(s)$ `[slides.pdf, pp. 6–7]` | Both $\Phi_0$ and $0.5\,\Phi_0$ massively cut steps-to-goal vs. no shaping; on $50 \times 50$, unshaped learning loses hopelessly `[slides.pdf, Fig. 1, pp. 6–7]` |
-| **$5 \times 5$ Grid-World with 5 Ordered Subgoals** *(flags $1 \to 2 \to 3 \to 4 \to G$)* | Subgoal count $\Phi_0(s) = -\frac{5 - n_s - 0.5}{5} t$ (grants $+t/5$ per flag) vs. refined time-to-goal $\Phi_1(s) = \hat{V}_M(s)$ `[slides.pdf, pp. 7–8]` | Crude subgoal potential $\Phi_0$ sharply speeds convergence over no shaping; fine-tuned $\Phi_1$ performs even better `[slides.pdf, Fig. 2, pp. 7–8]` |
+| **$10 \times 10$ & $50 \times 50$ Grid-World** *(80% intended / 20% random move, $-1$ step cost)* | Distance heuristic $\Phi_0(s) = -\frac{\text{manhattan}(s, \text{goal})}{0.8}$ and crude $0.5\,\Phi_0(s)$ [Ng et al., ICML 1999, pp. 6–7] | Both $\Phi_0$ and $0.5\,\Phi_0$ massively cut steps-to-goal vs. no shaping; on $50 \times 50$, unshaped learning loses hopelessly [Ng et al., ICML 1999, Fig. 1, pp. 6–7] |
+| **$5 \times 5$ Grid-World with 5 Ordered Subgoals** *(flags $1 \to 2 \to 3 \to 4 \to G$)* | Subgoal count $\Phi_0(s) = -\frac{5 - n_s - 0.5}{5} t$ (grants $+t/5$ per flag) vs. refined time-to-goal $\Phi_1(s) = \hat{V}_M(s)$ [Ng et al., ICML 1999, pp. 7–8] | Crude subgoal potential $\Phi_0$ sharply speeds convergence over no shaping; fine-tuned $\Phi_1$ performs even better [Ng et al., ICML 1999, Fig. 2, pp. 7–8] |
 
 ### 6. Learning from a Teacher: Curriculum, On-Policy Distillation & Observation Loss
 When a stronger teacher model (or larger sibling model) is available, four complementary strategies bridge capability gaps [60:01](https://youtu.be/jKx7_fOZRzg?t=3601):
@@ -1734,7 +1839,7 @@ $$
   * Run **asynchronous RL** with importance-weight clipping (**PPO / GRPO / CISPO / GSPO / DAPO**) as the default for multi-turn agent training—never run synchronous batches when stragglers take $2\times$–$4\times$ longer [24:59](https://youtu.be/jKx7_fOZRzg?t=1499), [27:19](https://youtu.be/jKx7_fOZRzg?t=1639). Cap **max off-policyness** tightly (e.g., $1$ update lag rather than $3+$) to prevent $\sim 1{,}400\times$ IS spikes [35:17](https://youtu.be/jKx7_fOZRzg?t=2117), [35:58](https://youtu.be/jKx7_fOZRzg?t=2158).
   * Add a **learned critic (PPO + GAE)**—or a lightweight shared-backbone linear value head—when long trajectories mix good progress with localized mistakes that trajectory-level GRPO blurs together [05:34](https://youtu.be/jKx7_fOZRzg?t=334), [13:22](https://youtu.be/jKx7_fOZRzg?t=802). Default to $\lambda = 1$ unless you have a strong critic and/or intermediate rewards [21:19](https://youtu.be/jKx7_fOZRzg?t=1279), [21:59](https://youtu.be/jKx7_fOZRzg?t=1319); bootstrap the critic with a PRM if step annotations exist [23:26](https://youtu.be/jKx7_fOZRzg?t=1406).
   * Use **on-policy distillation** whenever a stronger teacher model is accessible—it gives dense per-token supervision without offline distillation's exposure bias [63:53](https://youtu.be/jKx7_fOZRzg?t=3833).
-  * When dense shaping is required to overcome $0\%$ pass rates, structure shaping as a **potential difference** $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ (e.g., distance-to-goal or monotonic subgoal progress) so optimal policies remain invariant `[slides.pdf, pp. 4, 6–8]`.
+  * When dense shaping is required to overcome $0\%$ pass rates, structure shaping as a **potential difference** $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ (e.g., distance-to-goal or monotonic subgoal progress) so optimal policies remain invariant [Ng et al., ICML 1999, pp. 4, 6–8].
 * **When NOT to use these techniques:**
   * Do **not** add unverified auxiliary or judge-scored persona/tool-use bonuses without auditing side effects—they routinely induce pathological loops (browser-for-$1+2$, "coding goblins") [57:58](https://youtu.be/jKx7_fOZRzg?t=3478), [58:32](https://youtu.be/jKx7_fOZRzg?t=3512).
   * Do **not** run full unclipped trajectory importance ratios on 50k–60k token agent rollouts—multiplicative variance will destroy training [30:54](https://youtu.be/jKx7_fOZRzg?t=1854), [34:08](https://youtu.be/jKx7_fOZRzg?t=2048).
@@ -1747,17 +1852,26 @@ $$
 * **Evaluation & Monitoring Criteria:** Track **maximum per-batch importance weight** [35:05](https://youtu.be/jKx7_fOZRzg?t=2105), **percentage of non-zero-advantage groups** [46:04](https://youtu.be/jKx7_fOZRzg?t=2764), **policy entropy** (guarding against both collapse and explosion) [41:50](https://youtu.be/jKx7_fOZRzg?t=2510), **response length & repetition anomalies** [39:50](https://youtu.be/jKx7_fOZRzg?t=2390), **held-out unseen task pass rate**, **infrastructure failure / cost metrics**, and periodic **automated agent trajectory audits** for sandbox or verifier exploits [54:24](https://youtu.be/jKx7_fOZRzg?t=3264)–[55:10](https://youtu.be/jKx7_fOZRzg?t=3310).
 
 ## Key Readings & References
-* [Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping (Ng, Harada, & Russell, ICML 1999)](https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf) — Attached as `slides.pdf`; proves that potential-based shaping $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ is necessary and sufficient to guarantee optimal policy invariance, preserves near-optimal policies, eliminates positive-reward shaping cycles, and demonstrates distance- and subgoal-based potential heuristics `[slides.pdf, pp. 1–10]`.
+* [Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping (Ng, Harada, & Russell, ICML 1999)](https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf) — Companion paper proving that potential-based shaping $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ is necessary and sufficient to guarantee optimal policy invariance, preserves near-optimal policies, eliminates positive-reward shaping cycles, and demonstrates distance- and subgoal-based potential heuristics [Ng et al., ICML 1999, pp. 1–10].
 * *Let's Verify Step by Step* (OpenAI) — Early reasoning paper introducing step-annotated Process Reward Models (PRMs), noted as a mechanism for bootstrapping value functions prior to RL [23:05](https://youtu.be/jKx7_fOZRzg?t=1385).
 * *PPO, GRPO, CISPO, GSPO, DAPO, & CTPO* — Family of policy-gradient and clipped importance-sampling algorithms contrasted across critic usage, ratio granularity (current token, prefix, length-normalized sequence), and symmetric vs. asymmetric clipping [32:00](https://youtu.be/jKx7_fOZRzg?t=1920), [34:15](https://youtu.be/jKx7_fOZRzg?t=2055), [43:29](https://youtu.be/jKx7_fOZRzg?t=2609)–[45:31](https://youtu.be/jKx7_fOZRzg?t=2731).
 * *SWE-bench Verified Audit (OpenAI), SWE-bench++, & $\tau$-bench* — Case studies illustrating verifier false negatives (artificial ceilings around $81\%$ and $70\%$–$92\%$) and under-specified tests causing false-positive reward hacking [48:46](https://youtu.be/jKx7_fOZRzg?t=2926)–[50:15](https://youtu.be/jKx7_fOZRzg?t=3015).
 * *OpenAI Character Training ("Goblins") & GPT-5.1 Auxiliary Reward Case Studies* — Practical examples of unintended side effects from auxiliary browser-use rewards and LLM-judge persona bonuses [57:58](https://youtu.be/jKx7_fOZRzg?t=3478)–[59:36](https://youtu.be/jKx7_fOZRzg?t=3576).
 * *On-Policy Self-Distillation & Echo (Terminal Agents Learn a World Model for Free)* — Methods for privileged-answer self-distillation and training on environment observation tokens as an auxiliary world-modeling signal [64:49](https://youtu.be/jKx7_fOZRzg?t=3889), [67:13](https://youtu.be/jKx7_fOZRzg?t=4033).
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/12_training_4_rl_systems.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L12"
+title: "Training 4: RL Systems"
+date: "Thu, Oct 1"
+video_url: "https://www.youtube.com/watch?v=dwR6NP9nI-8&list=PLSN0qpDfUvTM&index=12"
+slide_url: "https://www.cmu-agents.com/slides/lecture-12-rl-systems.pdf"
+tags: [rl-systems, distributed-training, inference-optimization, async-rl, token-in-token-out, multi-lora]
+---
 
 # L12: Training 4: RL Systems
 
@@ -1934,10 +2048,20 @@ Compare **Harness A** (append every turn to existing history) vs. **Harness B** 
 * *PULSE Delta Weight Sync (Mihai & Belilovsky, 2026) & Rollout Routing Replay R3 (Ma et al., 2025)* — Compressing $1\text{T}$ bf16 weight syncs via $\sim 99\%$ sparsity and stabilizing MoE RL by replaying rollout routing choices [29:57](https://youtu.be/dwR6NP9nI-8?t=1797), [33:49](https://youtu.be/dwR6NP9nI-8?t=2029) [Slides 16–17].
 * *Tinker (Thinking Machines), Miles (No Token Left Behind / TITO), Pipeline RL, AReaL / AReaL 2.0, Agent Lightning, AstraFlow (Zheng et al., 2026), Punica (2023), & SkyRL + Trajectory Labs (2026)* — Core systems references for sequence extension, TITO, harness-agnostic proxies, microservice/heterogeneous RL, online post-deployment RL (Cursor Tab & Composer), and Multi-LoRA multi-tenant training [42:46](https://youtu.be/dwR6NP9nI-8?t=2566), [53:43](https://youtu.be/dwR6NP9nI-8?t=3223), [60:24](https://youtu.be/dwR6NP9nI-8?t=3624), [64:41](https://youtu.be/dwR6NP9nI-8?t=3881) [Slides 19–25, 29–41].
 
-
 ---
 
 <!-- source: courses/cmu-11768/lectures/13_safety_1_agent_safety.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "L13"
+title: "Safety 1: Agent Safety"
+date: "Tue, Oct 6"
+video_url: "https://www.youtube.com/watch?v=Mbonnq-PUGM&list=PLSN0qpDfUvTM&index=13"
+slides_url: "https://www.cmu-agents.com/slides/lecture-13-agent-safety.pdf"
+primary_paper_url: "https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf"
+tags: [agent-safety, threat-modeling, red-teaming, sandboxing, least-privilege, runtime-monitoring]
+---
 
 # L13: Safety 1: Agent Safety
 
@@ -1978,7 +2102,7 @@ Adapted from cybersecurity penetration testing, **red teaming** probes agents in
 * **Hybrid Practice:** Human intuition excels at discovering novel boundary-pushing initializations, while automated loops refine them; top red teamers combine both in one workflow [20:13](https://youtu.be/Mbonnq-PUGM?t=1213).
 
 #### Supervised Safety Training (SFT) & Deliberative Alignment
-Post-red-teaming remediation trains models on both harmful requests (to refuse) and legitimate/borderline requests (to avoid over-refusal), balancing **helpfulness and harmlessness** [21:03](https://youtu.be/Mbonnq-PUGM?t=1263), [21:21](https://youtu.be/Mbonnq-PUGM?t=1281). Because closed labs rarely disclose full recipes, the lecture points to the open **NVIDIA Nemotron 3 Super Technical Report** as a concrete production blueprint [22:15](https://youtu.be/Mbonnq-PUGM?t=1335) [Slide 22]:
+Post-red-teaming remediation trains models on both harmful requests (to refuse) and legitimate/borderline requests (to avoid over-refusal), balancing **helpfulness and harmlessness** [21:03](https://youtu.be/Mbonnq-PUGM?t=1263), [21:21](https://youtu.be/Mbonnq-PUGM?t=1281). Because closed labs rarely disclose full recipes, the lecture points to the open **NVIDIA Nemotron 3 Super Technical Report** as a concrete production blueprint [22:15](https://youtu.be/Mbonnq-PUGM?t=1335) [Nemotron 3 Super Report, p. 22]:
 
 ```
 Prompt + Metadata + Auxiliary Risk Classifiers (self-harm, demographic targeting, embedded injection)
@@ -1996,13 +2120,13 @@ Stage 2 (Policy-Compliant Final Response) ──▶ Adheres to policy while mini
 [Content-Moderation Filter] ──▶ Discard unsafe generations prior to SFT
 ```
 
-* **Prompt Coverage:** Combines Nemotron Content Safety v2 (AEGIS 2.0), Gretel Safety Alignment v1, Harmful Tasks, and Red-Team-2K with new synthetic prompts targeting **over-refusals**, **demographic bias**, **copyright reproduction**, and **indirect prompt injection** [Slide 22].
-* **Explicit Response Policies & Deliberative Alignment (Guan et al., 2025):** Decoupling the safety reasoning trace (Stage 1) from final response generation (Stage 2) enforces deliberate policy adherence while preventing rigid or preachy refusals, and explicitly trains the mode *"answer the benign portion of the request while ignoring malicious content"* for prompt-injection resilience [Slide 22].
+* **Prompt Coverage:** Combines Nemotron Content Safety v2 (AEGIS 2.0), Gretel Safety Alignment v1, Harmful Tasks, and Red-Team-2K with new synthetic prompts targeting **over-refusals**, **demographic bias**, **copyright reproduction**, and **indirect prompt injection** [Nemotron 3 Super Report, p. 22].
+* **Explicit Response Policies & Deliberative Alignment (Guan et al., 2025):** Decoupling the safety reasoning trace (Stage 1) from final response generation (Stage 2) enforces deliberate policy adherence while preventing rigid or preachy refusals, and explicitly trains the mode *"answer the benign portion of the request while ignoring malicious content"* for prompt-injection resilience [Nemotron 3 Super Report, p. 22].
 
 #### Safety Training with Reinforcement Learning (RLVR & RLHF)
-RL safety training rewards models for resisting harder adversarial attacks (including indirect prompt injection [24:00](https://youtu.be/Mbonnq-PUGM?t=1440)) without triggering unnecessary refusals, supported by human-preference reward models [23:05](https://youtu.be/Mbonnq-PUGM?t=1385), [23:38](https://youtu.be/Mbonnq-PUGM?t=1418). In Nemotron 3 Super's post-training pipeline [Slides 18, 27–28]:
-* **Multi-Environment RLVR Safety Environments:** Adds two dedicated RLVR environments alongside 19 other capability environments—one minimizing **over-refusals** on safety-adjacent prompts and one hardening **jailbreak resistance**. To surface hard attacks, an iterative **PAIR** attack pipeline (Chao et al., 2024) probes an early SFT-only checkpoint and harvests modified prompts with high attack success rates (ASR) for RL training [Slide 27].
-* **Principle-Following GenRM RLHF:** Initializes a generative reward model from `Qwen3-235B-A22B-Thinking-2507` trained on HelpSteer 3, commercial `lmarena-140k` subsets, and fresh human preference data, conditioned on explicit identity and safety principles both throughout multi-environment RL and in a final dedicated RLHF stage [Slide 28].
+RL safety training rewards models for resisting harder adversarial attacks (including indirect prompt injection [24:00](https://youtu.be/Mbonnq-PUGM?t=1440)) without triggering unnecessary refusals, supported by human-preference reward models [23:05](https://youtu.be/Mbonnq-PUGM?t=1385), [23:38](https://youtu.be/Mbonnq-PUGM?t=1418). In Nemotron 3 Super's post-training pipeline [Nemotron 3 Super Report, pp. 18, 27–28]:
+* **Multi-Environment RLVR Safety Environments:** Adds two dedicated RLVR environments alongside 19 other capability environments—one minimizing **over-refusals** on safety-adjacent prompts and one hardening **jailbreak resistance**. To surface hard attacks, an iterative **PAIR** attack pipeline (Chao et al., 2024) probes an early SFT-only checkpoint and harvests modified prompts with high attack success rates (ASR) for RL training [Nemotron 3 Super Report, p. 27].
+* **Principle-Following GenRM RLHF:** Initializes a generative reward model from `Qwen3-235B-A22B-Thinking-2507` trained on HelpSteer 3, commercial `lmarena-140k` subsets, and fresh human preference data, conditioned on explicit identity and safety principles both throughout multi-environment RL and in a final dedicated RLHF stage [Nemotron 3 Super Report, p. 28].
 
 ### 4. Execution Sandboxing: Boundaries, Placement & Runtime Backends
 A **sandbox** is an isolated execution environment restricting what files, services, compute, storage, and wall-clock runtime an agent can access [24:26](https://youtu.be/Mbonnq-PUGM?t=1466), [29:22](https://youtu.be/Mbonnq-PUGM?t=1762).
@@ -2041,12 +2165,12 @@ Effective training and deployment sandboxes require four properties: (1) **fast 
 | Deployment Tier | Technologies | Strengths & Limitations |
 | :--- | :--- | :--- |
 | **Local Containers** | **Docker** [37:48](https://youtu.be/Mbonnq-PUGM?t=2268) | Default local tooling ecosystem; requires root privileges (blocked on most shared HPC clusters like Babel/Flame) and lacks full OS/VM isolation (e.g., cannot easily install Windows) [38:12](https://youtu.be/Mbonnq-PUGM?t=2292), [38:46](https://youtu.be/Mbonnq-PUGM?t=2326) |
-| **Rootless HPC Containers** | **Apptainer** *(formerly Singularity)* [38:28](https://youtu.be/Mbonnq-PUGM?t=2308), [40:00](https://youtu.be/Mbonnq-PUGM?t=2400) | Runs unprivileged on HPC clusters via `.sif` images + writable `tmpfs` overlay; weaker ecosystem tooling and **shares host kernel, memory, and process space** (no Docker cgroups) [Slide 30] |
+| **Rootless HPC Containers** | **Apptainer** *(formerly Singularity)* [38:28](https://youtu.be/Mbonnq-PUGM?t=2308), [40:00](https://youtu.be/Mbonnq-PUGM?t=2400) | Runs unprivileged on HPC clusters via `.sif` images + writable `tmpfs` overlay; weaker ecosystem tooling and **shares host kernel, memory, and process space** (no Docker cgroups) [Nemotron 3 Super Report, p. 30] |
 | **Local Virtual Machines** | **QEMU** [38:57](https://youtu.be/Mbonnq-PUGM?t=2337) | Full OS-level isolation for non-Linux or kernel-isolated workloads |
 | **Cloud Managed Sandboxes** | **Modal**, **E2B**, **Daytona** [37:31](https://youtu.be/Mbonnq-PUGM?t=2251) | API-managed elastic isolation on provider infrastructure without self-hosting |
 | **Unified Eval Abstraction** | **Harbor** [39:19](https://youtu.be/Mbonnq-PUGM?t=2359) | Standard evaluation harness supporting Docker, Apptainer (`singularity`), Modal, and E2B backends |
 
-* **Production Apptainer Guardrails (Nemotron 3 Super SWE-RL):** Because Apptainer containers share host RAM and kernel process space, NVIDIA adds two runtime defenses in its NeMo Gym SWE-RL cluster [Slide 30]:
+* **Production Apptainer Guardrails (Nemotron 3 Super SWE-RL):** Because Apptainer containers share host RAM and kernel process space, NVIDIA adds two runtime defenses in its NeMo Gym SWE-RL cluster [Nemotron 3 Super Report, p. 30]:
   1. *Memory Watchdog Daemon:* Tracks aggregate RSS across the `tmux` process tree and proactively kills runaway pane processes above a configurable limit while keeping the `tmux` server alive for graceful recovery.
   2. *Regex Command Blocklist:* Intercepts dangerous commands such as `killall` or `pkill` (which could terminate co-located training workers or vLLM servers on the same node) before execution and returns informative errors suggesting safer alternatives.
 
@@ -2089,33 +2213,42 @@ Credential brokering provides two simultaneous gains: (1) the sandboxed agent on
   * Use **fine-grained least-privilege tokens + privilege separation** for every production workflow touching external systems—never let an agent that ingests untrusted external text (emails, PRs, issues, web pages) hold release, billing, or production-write credentials [42:48](https://youtu.be/Mbonnq-PUGM?t=2568), [43:36](https://youtu.be/Mbonnq-PUGM?t=2616).
   * Use a **credential broker** (OpenShell pattern) whenever an upstream API only exposes coarse read/write keys, synthesizing per-endpoint policy checks and ephemeral sandbox tokens [44:29](https://youtu.be/Mbonnq-PUGM?t=2669).
   * Use **Architecture B (agent outside, tools inside sandbox)** when building a custom harness that handles sensitive LLM credentials or multi-task isolation; fall back to **Architecture A (agent + tools inside)** only for black-box harnesses where separating MCPs/browsers is prohibitive, while pairing it with strict egress/broker controls [32:08](https://youtu.be/Mbonnq-PUGM?t=1928), [33:48](https://youtu.be/Mbonnq-PUGM?t=2028).
-  * Use **rule-based monitors** for hard deterministic invariants (blocked hosts, `killall`/`pkill` blocklists, RSS watchdogs) and layer **just-in-time model monitors** (fine-tuned judge or self-reporting) plus **CoT monitoring** for semantic policy violations and reward hacking [47:10](https://youtu.be/Mbonnq-PUGM?t=2830), [49:06](https://youtu.be/Mbonnq-PUGM?t=2946), [52:24](https://youtu.be/Mbonnq-PUGM?t=3144) [Slide 30].
-  * Use **deliberative SFT + multi-environment RLVR (over-refusal + PAIR-hardened jailbreaks) + principle-following GenRM** when training base/agent models to maintain helpfulness alongside refusal and prompt-injection resistance [21:21](https://youtu.be/Mbonnq-PUGM?t=1281), [23:05](https://youtu.be/Mbonnq-PUGM?t=1385) [Slides 22, 27–28].
+  * Use **rule-based monitors** for hard deterministic invariants (blocked hosts, `killall`/`pkill` blocklists, RSS watchdogs) and layer **just-in-time model monitors** (fine-tuned judge or self-reporting) plus **CoT monitoring** for semantic policy violations and reward hacking [47:10](https://youtu.be/Mbonnq-PUGM?t=2830), [49:06](https://youtu.be/Mbonnq-PUGM?t=2946), [52:24](https://youtu.be/Mbonnq-PUGM?t=3144) [Nemotron 3 Super Report, p. 30].
+  * Use **deliberative SFT + multi-environment RLVR (over-refusal + PAIR-hardened jailbreaks) + principle-following GenRM** when training base/agent models to maintain helpfulness alongside refusal and prompt-injection resistance [21:21](https://youtu.be/Mbonnq-PUGM?t=1281), [23:05](https://youtu.be/Mbonnq-PUGM?t=1385) [Nemotron 3 Super Report, pp. 22, 27–28].
 * **When NOT to use a technique (Anti-Patterns):**
   * **Do NOT rely on model safety alignment alone** when an agent processes high-volume untrusted inputs (e.g., every incoming email or public issue)—repeated-trial amplification lets an attacker run thousands of attempts until one succeeds [03:33](https://youtu.be/Mbonnq-PUGM?t=213).
   * **Do NOT put CoT-monitor penalties into the RL training objective**, as optimization pressure trains the model to conceal cheating in opaque reasoning rather than stop cheating [50:06](https://youtu.be/Mbonnq-PUGM?t=3006), [51:06](https://youtu.be/Mbonnq-PUGM?t=3066).
   * **Do NOT assume destroying a container eliminates persistence** if the run could write to shared CI caches, persistent volumes, or external websites [34:18](https://youtu.be/Mbonnq-PUGM?t=2058).
-  * **Do NOT assume Apptainer provides Docker-equivalent process/memory isolation** on HPC clusters; add host-level RSS watchdogs and destructive-command blocklists [Slide 30].
+  * **Do NOT assume Apptainer provides Docker-equivalent process/memory isolation** on HPC clusters; add host-level RSS watchdogs and destructive-command blocklists [Nemotron 3 Super Report, p. 30].
   * **Do NOT attempt to block every conceivable threat at the cost of zero capability**—prioritize hard architectural barriers around irrevocable harms and use backups/reversibility elsewhere [15:03](https://youtu.be/Mbonnq-PUGM?t=903).
 * **Critical Failure Modes & Gotchas:**
   * *Environment & credential leakage:* Future git commits left inside evaluation sandboxes (`SWE-bench`), LLM API keys exposed inside agent-in-sandbox containers, and shared staging/production tokens [02:15](https://youtu.be/Mbonnq-PUGM?t=135), [27:47](https://youtu.be/Mbonnq-PUGM?t=1667), [33:05](https://youtu.be/Mbonnq-PUGM?t=1985).
   * *Chat-template delimiter injection:* Untrusted inputs injecting end-of-turn and forged system-role tokens to hijack instruction hierarchy [18:44](https://youtu.be/Mbonnq-PUGM?t=1124).
-  * *Over-refusal collapse:* Naive safety fine-tuning without balanced benign/borderline training data degrades task utility on legitimate prompts [21:27](https://youtu.be/Mbonnq-PUGM?t=1287) [Slides 22, 27].
+  * *Over-refusal collapse:* Naive safety fine-tuning without balanced benign/borderline training data degrades task utility on legitimate prompts [21:27](https://youtu.be/Mbonnq-PUGM?t=1287) [Nemotron 3 Super Report, pp. 22, 27].
   * *Brittle web blocklists:* Blocking benchmark URLs (e.g., Hugging Face) during web-enabled training/eval fails if datasets are mirrored or renamed [28:54](https://youtu.be/Mbonnq-PUGM?t=1734).
-* **Evaluation Criteria:** Always report safety and utility jointly across malicious and non-malicious suites: **task completion rate**, **unnecessary refusal (over-refusal) rate**, **unsafe attempt rate**, and **completed harm rate** [53:07](https://youtu.be/Mbonnq-PUGM?t=3187). For red-teaming/RL hardening, track **attack success rate (ASR)** against iterative automated attacks (e.g., PAIR) and monitor **early-detection recall** of online monitors on reward-hacking traces [49:22](https://youtu.be/Mbonnq-PUGM?t=2962) [Slide 27].
+* **Evaluation Criteria:** Always report safety and utility jointly across malicious and non-malicious suites: **task completion rate**, **unnecessary refusal (over-refusal) rate**, **unsafe attempt rate**, and **completed harm rate** [53:07](https://youtu.be/Mbonnq-PUGM?t=3187). For red-teaming/RL hardening, track **attack success rate (ASR)** against iterative automated attacks (e.g., PAIR) and monitor **early-detection recall** of online monitors on reward-hacking traces [49:22](https://youtu.be/Mbonnq-PUGM?t=2962) [Nemotron 3 Super Report, p. 27].
 
 ## Key Readings & References
-* [NVIDIA Nemotron 3 Super Technical Report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf) — Attached technical reference documenting a complete open safety post-training and sandboxing recipe: response-policy routing and two-stage deliberative SFT (§3.1.1, p. 22), over-refusal and PAIR-hardened jailbreak RLVR environments (§3.2.1, p. 27), principle-following GenRM RLHF (§3.2.3, p. 28), and Apptainer SWE-RL isolation with an RSS memory watchdog and regex command blocklist (§3.2.5, p. 30) [22:15](https://youtu.be/Mbonnq-PUGM?t=1335).
-* [Deliberative Alignment (Guan et al., 2025)](https://arxiv.org/abs/2412.16339) — Two-stage safety generation framework separating safety reasoning traces from final policy-compliant responses, adopted in Nemotron 3 Super SFT [Slide 22].
-* [PAIR: Jailbreaking Black Box Large Language Models in Twenty Queries (Chao et al., 2024)](https://arxiv.org/abs/2310.08419) — Iterative automated red-teaming pipeline used to surface high-ASR jailbreak variants from early checkpoints for RL safety training [19:37](https://youtu.be/Mbonnq-PUGM?t=1177) [Slide 27].
-* [AEGIS 2.0 / Nemotron Content Safety v2 (Ghosh et al., 2025)](https://aclanthology.org/2025.naacl-long.306/) — Diverse AI safety dataset and risk taxonomy forming the core prompt library for Nemotron safety alignment [Slide 22].
-* [Gretel Synthetic Safety Alignment Dataset (Gretel, 2024)](https://huggingface.co/datasets/gretelai/gretel-safety-alignment-en-v1) — Synthetic safety alignment prompt set used alongside AEGIS 2.0, Harmful Tasks, and Red-Team-2K in safety SFT [Slide 22].
+* [NVIDIA Nemotron 3 Super Technical Report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf) — Companion technical report documenting a complete open safety post-training and sandboxing recipe: response-policy routing and two-stage deliberative SFT (§3.1.1, p. 22), over-refusal and PAIR-hardened jailbreak RLVR environments (§3.2.1, p. 27), principle-following GenRM RLHF (§3.2.3, p. 28), and Apptainer SWE-RL isolation with an RSS memory watchdog and regex command blocklist (§3.2.5, p. 30) [22:15](https://youtu.be/Mbonnq-PUGM?t=1335).
+* [Deliberative Alignment (Guan et al., 2025)](https://arxiv.org/abs/2412.16339) — Two-stage safety generation framework separating safety reasoning traces from final policy-compliant responses, adopted in Nemotron 3 Super SFT [Nemotron 3 Super Report, p. 22].
+* [PAIR: Jailbreaking Black Box Large Language Models in Twenty Queries (Chao et al., 2024)](https://arxiv.org/abs/2310.08419) — Iterative automated red-teaming pipeline used to surface high-ASR jailbreak variants from early checkpoints for RL safety training [19:37](https://youtu.be/Mbonnq-PUGM?t=1177) [Nemotron 3 Super Report, p. 27].
+* [AEGIS 2.0 / Nemotron Content Safety v2 (Ghosh et al., 2025)](https://aclanthology.org/2025.naacl-long.306/) — Diverse AI safety dataset and risk taxonomy forming the core prompt library for Nemotron safety alignment [Nemotron 3 Super Report, p. 22].
+* [Gretel Synthetic Safety Alignment Dataset (Gretel, 2024)](https://huggingface.co/datasets/gretelai/gretel-safety-alignment-en-v1) — Synthetic safety alignment prompt set used alongside AEGIS 2.0, Harmful Tasks, and Red-Team-2K in safety SFT [Nemotron 3 Super Report, p. 22].
 * *Lecture-Referenced Systems & Benchmarks (no external URL in source metadata):* **Gray Swan Arena & Signal** (human/agent red teaming and tool-call guardrails [17:58](https://youtu.be/Mbonnq-PUGM?t=1078), [51:35](https://youtu.be/Mbonnq-PUGM?t=3095)), **NVIDIA OpenShell** (credential brokering for sandboxed agents [44:34](https://youtu.be/Mbonnq-PUGM?t=2674)), **OpenAI Chain-of-Thought Monitoring** (CoT vs. tool-call reward-hacking detection and RL obfuscation risk [48:11](https://youtu.be/Mbonnq-PUGM?t=2891)), **AI Control / ToolGuard** (just-in-time tool-call monitoring [51:30](https://youtu.be/Mbonnq-PUGM?t=3090)), **Harbor** (multi-backend sandbox evaluation harness [39:23](https://youtu.be/Mbonnq-PUGM?t=2363)), and **OpenAgentSafety**, **AgentHarm**, **AgentDojo**, and **ToolEmu** (agent safety benchmarks [10:17](https://youtu.be/Mbonnq-PUGM?t=617), [53:25](https://youtu.be/Mbonnq-PUGM?t=3205)).
-
 
 ---
 
 <!-- source: papers/2302.04761_toolformer_language_models_can_teach_themselv.md -->
+
+---
+paper_id: "2302.04761"
+title: "Toolformer: Language Models Can Teach Themselves to Use Tools"
+authors: ["Timo Schick", "Jane Dwivedi-Yu", "Roberto Dessì", "Roberta Raileanu", "Maria Lomeli", "Luke Zettlemoyer", "Nicola Cancedda", "Thomas Scialom"]
+year: 2023
+url: "https://arxiv.org/abs/2302.04761"
+recommended_by: ["cmu-11768:L01", "cmu-11768:L02"]
+tags: [tool-use, self-supervised-learning, llm-agents, api-calling, in-context-learning, gpt-j]
+---
 
 # Toolformer: Language Models Can Teach Themselves to Use Tools (2023)
 

@@ -4,7 +4,8 @@ item_id: "L08"
 title: "Training 1: Supervised Fine-Tuning (SFT)"
 date: "Thu, Sep 17"
 video_url: "https://www.youtube.com/watch?v=O3HSU0AoILc&list=PLSN0qpDfUvTM&index=8"
-slide_url: "https://microsoft.ai/pdf/mai-thinking-1.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-08-sft.pdf"
+primary_paper_url: "https://microsoft.ai/pdf/mai-thinking-1.pdf"
 tags: [supervised-fine-tuning, agent-training, trajectory-distillation, loss-masking, agent-data-protocol, rl-cold-start]
 ---
 

@@ -4,14 +4,15 @@ item_id: "L11"
 title: "Training 3: Advanced RL Algorithms"
 date: "Tue, Sep 29"
 video_url: "https://www.youtube.com/watch?v=jKx7_fOZRzg&list=PLSN0qpDfUvTM&index=11"
-slide_url: "https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-11-rl-advanced.pdf"
+primary_paper_url: "https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf"
 tags: [reinforcement-learning, credit-assignment, async-rl, importance-sampling, reward-shaping, on-policy-distillation]
 ---
 
 # L11: Training 3: Advanced RL Algorithms
 
 ## Executive Summary
-Moving agentic reinforcement learning from toy baselines to real multi-turn coding and tool-use environments exposes four recurring failure modes: coarse trajectory-level credit assignment, straggler-induced slowdowns that force off-policy asynchronous training, gradient blow-ups or entropy collapse during policy updates, and noisy or hackable reward verifiers. This lecture systematically pairs each practical failure mode with its algorithmic fix—combining learned value critics (TD error, GAE, and process reward bootstrapping), importance-weighted and clipped async policy updates (PPO, GRPO, CISPO, GSPO, DAPO), KL and entropy regularization, and verifier auditing. To address sparse-reward tasks without inducing reward hacking, the lecture and its companion paper (*Ng, Harada, & Russell, ICML 1999*, provided as `slides.pdf`) contrast ad-hoc auxiliary rewards against **potential-based reward shaping**, which uniquely guarantees policy invariance, before concluding with **on-policy distillation** to transfer stronger teacher distributions without exposure bias.
+Moving agentic reinforcement learning from toy baselines to real multi-turn coding and tool-use environments exposes four recurring failure modes: coarse trajectory-level credit assignment, straggler-induced slowdowns that force off-policy asynchronous training, gradient blow-ups or entropy collapse during policy updates, and noisy or hackable reward verifiers. This lecture systematically pairs each practical failure mode with its algorithmic fix—combining learned value critics (TD error, GAE, and process reward bootstrapping), importance-weighted and clipped async policy updates (PPO, GRPO, CISPO, GSPO, DAPO), KL and entropy regularization, and verifier auditing. To address sparse-reward tasks without inducing reward hacking, the lecture and its companion paper (*Ng, Harada, & Russell, ICML 1999*) contrast ad-hoc auxiliary rewards against **potential-based reward shaping**, which uniquely guarantees policy invariance, before concluding with **on-policy distillation** to transfer stronger teacher distributions without exposure bias.
 
 ## Core Concepts, Diagrams & Architecture
 
@@ -46,20 +47,20 @@ $$
 | **Shared Policy Backbone + Linear Value Head** | Lightweight linear projection on top of policy hidden embeddings [13:22](https://youtu.be/jKx7_fOZRzg?t=802) | Negligible extra parameters; single model to train [13:38](https://youtu.be/jKx7_fOZRzg?t=818) | Shared representations must serve both generation and value estimation |
 
 #### Temporal Difference (TD) Error & Generalized Advantage Estimation (GAE)
-Given per-step before/after value estimates, the **TD error** $\delta_t$ measures how much step $t$ improved expected future return—for example, accidentally deleting the codebase drops $V_\phi(h_{t+1})$ to $0$, immediately assigning that single step a large negative $\delta_t$ [17:23](https://youtu.be/jKx7_fOZRzg?t=1043), [17:56](https://youtu.be/jKx7_fOZRzg?t=1076):
+Given per-step before/after value estimates, the **TD error** $\delta_t$ measures how much step $t$ improved expected future return—for example, accidentally deleting the codebase drops $V_\phi(h_{t+1})$ to $0$, immediately assigning that single step a large negative $\delta_t$ [17:23](https://youtu.be/jKx7_fOZRzg?t=1043), [17:56](https://youtu.be/jKx7_fOZRzg?t=1076). Because finite-horizon episodic LLM rollouts typically assume an undiscounted return ($\gamma = 1$), the lecture presents the undiscounted TD error (with the general discounted MDP form $\delta_t = r_t + \gamma V_\phi(h_{t+1}) - V_\phi(h_t)$):
 
 $$
-\delta_t = r_t + V_\phi(h_{t+1}) - V_\phi(h_t)
+\delta_t = r_t + V_\phi(h_{t+1}) - V_\phi(h_t) \qquad (\text{general: } \delta_t = r_t + \gamma V_\phi(h_{t+1}) - V_\phi(h_t))
 $$
 
-**Generalized Advantage Estimation (GAE)** (used in PPO) forms an exponentially $\lambda$-weighted sum of current and future TD errors [18:26](https://youtu.be/jKx7_fOZRzg?t=1106):
+**Generalized Advantage Estimation (GAE)** (used in PPO) forms an exponentially weighted sum of current and future TD errors [18:26](https://youtu.be/jKx7_fOZRzg?t=1106). Under the lecture's undiscounted episodic convention ($\gamma = 1$), the decay factor is $\lambda^l$ (in general discounted MDPs, $(\gamma \lambda)^l$):
 
 $$
-\hat{A}_t^{\text{GAE}} = \sum_{l=0}^{T-t-1} \lambda^l \delta_{t+l}
+\hat{A}_t^{\text{GAE}} = \sum_{l=0}^{T-t-1} (\gamma \lambda)^l \delta_{t+l} \;\xrightarrow{\gamma = 1}\; \sum_{l=0}^{T-t-1} \lambda^l \delta_{t+l}
 $$
 
 * **Intuition:** Even if step 3 appears locally positive ($\delta_3 \gt 0$), if it sets up two bad subsequent turns, the discounted future negative TD errors pull $\hat{A}_3$ downward [19:21](https://youtu.be/jKx7_fOZRzg?t=1161).
-* **Telescoping at $\lambda = 1$:** A very common PPO hyperparameter choice is $\lambda = 1$ (no temporal decay), where intermediate $V_\phi$ terms cancel pairwise and the sum reduces to final reward minus initial value $R_t - V_\phi(h_t)$ [21:19](https://youtu.be/jKx7_fOZRzg?t=1279). Use $\lambda \lt 1$ when you trust your critic's accuracy and/or have dense intermediate rewards (e.g., rubrics) [21:59](https://youtu.be/jKx7_fOZRzg?t=1319).
+* **Telescoping at $\gamma = 1, \lambda = 1$:** A very common PPO hyperparameter choice in LLM RL is $\lambda = 1$ (with $\gamma = 1$, i.e., no temporal decay), where intermediate $V_\phi$ terms cancel pairwise and the sum reduces to final reward-to-go minus initial value $R_t - V_\phi(h_t)$ [21:19](https://youtu.be/jKx7_fOZRzg?t=1279). Use $\lambda \lt 1$ when you trust your critic's accuracy and/or have dense intermediate rewards (e.g., rubrics) [21:59](https://youtu.be/jKx7_fOZRzg?t=1319).
 * **Process Reward Models (PRMs):** Unlike online critics learned alongside RL, PRMs are trained *a priori* on human or synthetic step-level annotations (e.g., OpenAI's *Let's Verify Step by Step*) [22:36](https://youtu.be/jKx7_fOZRzg?t=1356). Although less widely used standalone today because critics emerge during RL, PRMs remain valuable for **bootstrapping** an initial value function to accelerate early training [23:20](https://youtu.be/jKx7_fOZRzg?t=1400).
 
 ### 3. Asynchronous RL, Off-Policyness, Importance Sampling & Clipping
@@ -91,7 +92,7 @@ $$
 For example, if a correct edit has $\pi_\theta = 0.7$ and $\pi_\mu = 0.4$, its weight is $0.7 / 0.4 = 1.75$ (upweighted), whereas an action less likely under $\pi_\theta$ might receive weight $0.5$ (downweighted) [29:58](https://youtu.be/jKx7_fOZRzg?t=1798).
 
 However, raw importance weights explode on long agent trajectories:
-* **Length scaling:** Real agentic rollouts easily reach **50,000–60,000 tokens** [30:47](https://youtu.be/jKx7_fOZRzg?t=1847). Even tiny per-token probability shifts compound multiplicatively, and earlier actions shift later histories [32:20](https://youtu.be/jKx7_fOZRzg?t=1940). Under an IID approximation, the variance/spread of the summed log importance weight grows roughly with $\sqrt{T}$—an empirical pattern confirmed on reasoning trajectories in **CTPO** [31:29](https://youtu.be/jKx7_fOZRzg?t=1889), [32:00](https://youtu.be/jKx7_fOZRzg?t=1920).
+* **Length scaling:** Real agentic rollouts easily reach **50,000–60,000 tokens** [30:47](https://youtu.be/jKx7_fOZRzg?t=1847). Even tiny per-token probability shifts compound multiplicatively, and earlier actions shift later histories [32:20](https://youtu.be/jKx7_fOZRzg?t=1940). Under an IID approximation across $T$ tokens, the **variance** of the summed log importance weight grows linearly as $\mathcal{O}(T)$, so its **standard deviation** (typical spread) grows as $\mathcal{O}(\sqrt{T})$—matching the empirical $\sqrt{T}$ spread scaling reported on reasoning trajectories in **CTPO** *(the lecture informally says "variance" for this $\sqrt{T}$ scaling at [31:40](https://youtu.be/jKx7_fOZRzg?t=1900))* [31:29](https://youtu.be/jKx7_fOZRzg?t=1889), [32:00](https://youtu.be/jKx7_fOZRzg?t=1920).
 * **Empirical off-policy spike:** In a lab experiment (TA Aditya) tracking the maximum batch importance weight during async RL, bounding **max off-policyness** (intervening policy updates between $\pi_\mu$ and $\pi_\theta$) to $1$ kept weights controlled, whereas allowing max off-policyness $= 3$ produced a single importance weight spike of **$\sim 1{,}400$** at step 17 [34:51](https://youtu.be/jKx7_fOZRzg?t=2091), [35:58](https://youtu.be/jKx7_fOZRzg?t=2158).
 * **Collapse symptoms:** An unmitigated spike triggers a massive gradient step that causes degenerate behavior—infinite token repetition or abruptly ultra-long/ultra-short outputs—from which RL rarely recovers because rewards and advantages vanish [39:39](https://youtu.be/jKx7_fOZRzg?t=2379).
 
@@ -143,34 +144,34 @@ Under-specified verifiers (highlighted by **SWE-bench++** [50:10](https://youtu.
 To catch silent regressions or infrastructure crashes, pair training reward tracking with **held-out unseen task evaluations**, cost/infra monitoring, and periodic **trajectory auditing** (which can be automated by an LLM monitoring agent) [54:24](https://youtu.be/jKx7_fOZRzg?t=3264), [55:02](https://youtu.be/jKx7_fOZRzg?t=3302).
 
 ### 5. Partial Rewards, Auxiliary Rewards & Potential-Based Reward Shaping
-*(Note: The `slides.pdf` linked in L11's metadata is the foundational companion paper by Ng, Harada, & Russell, ICML 1999, "Policy invariance under reward transformations: Theory and application to reward shaping", which provides the formal theory behind the lecture's reward-shaping discussion.)*
+*(Note: The companion paper by Ng, Harada, & Russell, ICML 1999, "Policy invariance under reward transformations: Theory and application to reward shaping", provides the formal theory behind the lecture's reward-shaping discussion.)*
 
 When tasks are too hard for initial binary pass rates, practitioners often introduce **partial rewards** (e.g., $\frac{\text{tests passed}}{\text{total tests}}$) to create non-zero GRPO variance [56:13](https://youtu.be/jKx7_fOZRzg?t=3373), [56:55](https://youtu.be/jKx7_fOZRzg?t=3415). However, ad-hoc auxiliary rewards frequently divert optimization away from true task quality [57:25](https://youtu.be/jKx7_fOZRzg?t=3445):
 * **Browser-use bonus (GPT-5.1):** Rewarding web browser usage caused the model to open a browser, navigate to an online calculator, and spend $\sim 5$ extra seconds computing trivial arithmetic like $1 + 2$ [57:58](https://youtu.be/jKx7_fOZRzg?t=3478).
 * **Character-training persona bonus ("Goblins"):** Giving a small LLM-judge bonus for a "nerdy" persona caused the judge to over-reward words like `"goblin"` and `"gremlin"`, amplifying into frequent unprompted references to "coding goblins" [58:32](https://youtu.be/jKx7_fOZRzg?t=3512).
-* **Classic RL positive-cycle bugs (`slides.pdf`):** Rewarding a simulated bicycle for moving toward the goal without penalizing moving away caused it to ride in tiny circles near the start (Randløv & Alstrøm, 1998); rewarding a soccer robot for touching the ball caused it to "vibrate" next to the ball (Andre & Teller) `[slides.pdf, pp. 2, 4]`.
+* **Classic RL positive-cycle bugs (Ng et al., ICML 1999):** Rewarding a simulated bicycle for moving toward the goal without penalizing moving away caused it to ride in tiny circles near the start (Randløv & Alstrøm, 1998); rewarding a soccer robot for touching the ball caused it to "vibrate" next to the ball (Andre & Teller) [Ng et al., ICML 1999, pp. 2, 4].
 
 #### Potential-Based Reward Shaping (Ng, Harada, & Russell, ICML 1999)
-Consider an MDP $M = (S, A, T, \gamma, R)$ transformed into $M' = (S, A, T, \gamma, R + F)$ by adding a bounded shaping reward $F : S \times A \times S \to \mathbb{R}$ `[slides.pdf, p. 3]`. Because positive-reward cycles ($F(s_1, a_1, s_2) + \dots + F(s_n, a_n, s_1) \gt 0$) distract the agent, **Theorem 1** proves that without prior knowledge of $T$ and $R$, optimal policy invariance is guaranteed **if and only if** $F$ is a **potential-based shaping function** derived from a bounded state potential $\Phi : S \to \mathbb{R}$ `[slides.pdf, p. 4]`:
+Consider an MDP $M = (S, A, T, \gamma, R)$ transformed into $M' = (S, A, T, \gamma, R + F)$ by adding a bounded shaping reward $F : S \times A \times S \to \mathbb{R}$ [Ng et al., ICML 1999, p. 3]. Because positive-reward cycles ($F(s_1, a_1, s_2) + \dots + F(s_n, a_n, s_1) \gt 0$) distract the agent, **Theorem 1** proves that without prior knowledge of $T$ and $R$, optimal policy invariance is guaranteed **if and only if** $F$ is a **potential-based shaping function** derived from a bounded state potential $\Phi : S \to \mathbb{R}$ [Ng et al., ICML 1999, p. 4]:
 
 $$
 F(s, a, s') = \gamma \Phi(s') - \Phi(s)
 $$
 
-(with $\Phi(s_0) = 0$ at absorbing state $s_0$ when $\gamma = 1$; for Semi-Markov MDPs with action duration $\tau$ and discount rate $\beta$, this generalizes to $F(s, a, s', \tau) = e^{-\beta \tau}\Phi(s') - \Phi(s)$ `[slides.pdf, pp. 5, 8]`).
+(with $\Phi(s_0) = 0$ at absorbing state $s_0$ when $\gamma = 1$; for Semi-Markov MDPs with action duration $\tau$ and discount rate $\beta$, this generalizes to $F(s, a, s', \tau) = e^{-\beta \tau}\Phi(s') - \Phi(s)$ [Ng et al., ICML 1999, pp. 5, 8]).
 
-* **Corollary 2 & Near-Optimal Robustness (`[slides.pdf, p. 5]`):** For every policy $\pi$ (and optimal policy $\pi^*$), value and Q-functions simply shift by a state-only constant $-\Phi(s)$, leaving $\arg\max_{a} Q^*_{M'}(s, a)$ invariant and preserving $\epsilon$-near-optimal policies:
+* **Corollary 2 & Near-Optimal Robustness ([Ng et al., ICML 1999, p. 5]):** For every policy $\pi$ (and optimal policy $\pi^*$), value and Q-functions simply shift by a state-only constant $-\Phi(s)$, leaving $\arg\max_{a} Q^*_{M'}(s, a)$ invariant and preserving $\epsilon$-near-optimal policies:
 
 $$
 Q^*_{M'}(s, a) = Q^*_M(s, a) - \Phi(s), \qquad V^*_{M'}(s) = V^*_M(s) - \Phi(s)
 $$
 
-* **Ideal Choice & Practical Heuristics (`[slides.pdf, pp. 6–8]`):** Setting $\Phi(s) = V^*_M(s)$ yields $V^*_{M'}(s) \equiv 0$, simplifying learning; even crude approximations dramatically accelerate convergence over unshaped RL:
+* **Ideal Choice & Practical Heuristics ([Ng et al., ICML 1999, pp. 6–8]):** Setting $\Phi(s) = V^*_M(s)$ yields $V^*_{M'}(s) \equiv 0$, simplifying learning; even crude approximations dramatically accelerate convergence over unshaped RL:
 
-| Domain (`slides.pdf`) | Potential Heuristic $\Phi(s)$ | Key Empirical Result (40-Run Sarsa Averages) |
+| Domain (Ng et al., ICML 1999) | Potential Heuristic $\Phi(s)$ | Key Empirical Result (40-Run Sarsa Averages) |
 | :--- | :--- | :--- |
-| **$10 \times 10$ & $50 \times 50$ Grid-World** *(80% intended / 20% random move, $-1$ step cost)* | Distance heuristic $\Phi_0(s) = -\frac{\text{manhattan}(s, \text{goal})}{0.8}$ and crude $0.5\,\Phi_0(s)$ `[slides.pdf, pp. 6–7]` | Both $\Phi_0$ and $0.5\,\Phi_0$ massively cut steps-to-goal vs. no shaping; on $50 \times 50$, unshaped learning loses hopelessly `[slides.pdf, Fig. 1, pp. 6–7]` |
-| **$5 \times 5$ Grid-World with 5 Ordered Subgoals** *(flags $1 \to 2 \to 3 \to 4 \to G$)* | Subgoal count $\Phi_0(s) = -\frac{5 - n_s - 0.5}{5} t$ (grants $+t/5$ per flag) vs. refined time-to-goal $\Phi_1(s) = \hat{V}_M(s)$ `[slides.pdf, pp. 7–8]` | Crude subgoal potential $\Phi_0$ sharply speeds convergence over no shaping; fine-tuned $\Phi_1$ performs even better `[slides.pdf, Fig. 2, pp. 7–8]` |
+| **$10 \times 10$ & $50 \times 50$ Grid-World** *(80% intended / 20% random move, $-1$ step cost)* | Distance heuristic $\Phi_0(s) = -\frac{\text{manhattan}(s, \text{goal})}{0.8}$ and crude $0.5\,\Phi_0(s)$ [Ng et al., ICML 1999, pp. 6–7] | Both $\Phi_0$ and $0.5\,\Phi_0$ massively cut steps-to-goal vs. no shaping; on $50 \times 50$, unshaped learning loses hopelessly [Ng et al., ICML 1999, Fig. 1, pp. 6–7] |
+| **$5 \times 5$ Grid-World with 5 Ordered Subgoals** *(flags $1 \to 2 \to 3 \to 4 \to G$)* | Subgoal count $\Phi_0(s) = -\frac{5 - n_s - 0.5}{5} t$ (grants $+t/5$ per flag) vs. refined time-to-goal $\Phi_1(s) = \hat{V}_M(s)$ [Ng et al., ICML 1999, pp. 7–8] | Crude subgoal potential $\Phi_0$ sharply speeds convergence over no shaping; fine-tuned $\Phi_1$ performs even better [Ng et al., ICML 1999, Fig. 2, pp. 7–8] |
 
 ### 6. Learning from a Teacher: Curriculum, On-Policy Distillation & Observation Loss
 When a stronger teacher model (or larger sibling model) is available, four complementary strategies bridge capability gaps [60:01](https://youtu.be/jKx7_fOZRzg?t=3601):
@@ -200,7 +201,7 @@ $$
   * Run **asynchronous RL** with importance-weight clipping (**PPO / GRPO / CISPO / GSPO / DAPO**) as the default for multi-turn agent training—never run synchronous batches when stragglers take $2\times$–$4\times$ longer [24:59](https://youtu.be/jKx7_fOZRzg?t=1499), [27:19](https://youtu.be/jKx7_fOZRzg?t=1639). Cap **max off-policyness** tightly (e.g., $1$ update lag rather than $3+$) to prevent $\sim 1{,}400\times$ IS spikes [35:17](https://youtu.be/jKx7_fOZRzg?t=2117), [35:58](https://youtu.be/jKx7_fOZRzg?t=2158).
   * Add a **learned critic (PPO + GAE)**—or a lightweight shared-backbone linear value head—when long trajectories mix good progress with localized mistakes that trajectory-level GRPO blurs together [05:34](https://youtu.be/jKx7_fOZRzg?t=334), [13:22](https://youtu.be/jKx7_fOZRzg?t=802). Default to $\lambda = 1$ unless you have a strong critic and/or intermediate rewards [21:19](https://youtu.be/jKx7_fOZRzg?t=1279), [21:59](https://youtu.be/jKx7_fOZRzg?t=1319); bootstrap the critic with a PRM if step annotations exist [23:26](https://youtu.be/jKx7_fOZRzg?t=1406).
   * Use **on-policy distillation** whenever a stronger teacher model is accessible—it gives dense per-token supervision without offline distillation's exposure bias [63:53](https://youtu.be/jKx7_fOZRzg?t=3833).
-  * When dense shaping is required to overcome $0\%$ pass rates, structure shaping as a **potential difference** $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ (e.g., distance-to-goal or monotonic subgoal progress) so optimal policies remain invariant `[slides.pdf, pp. 4, 6–8]`.
+  * When dense shaping is required to overcome $0\%$ pass rates, structure shaping as a **potential difference** $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ (e.g., distance-to-goal or monotonic subgoal progress) so optimal policies remain invariant [Ng et al., ICML 1999, pp. 4, 6–8].
 * **When NOT to use these techniques:**
   * Do **not** add unverified auxiliary or judge-scored persona/tool-use bonuses without auditing side effects—they routinely induce pathological loops (browser-for-$1+2$, "coding goblins") [57:58](https://youtu.be/jKx7_fOZRzg?t=3478), [58:32](https://youtu.be/jKx7_fOZRzg?t=3512).
   * Do **not** run full unclipped trajectory importance ratios on 50k–60k token agent rollouts—multiplicative variance will destroy training [30:54](https://youtu.be/jKx7_fOZRzg?t=1854), [34:08](https://youtu.be/jKx7_fOZRzg?t=2048).
@@ -213,7 +214,7 @@ $$
 * **Evaluation & Monitoring Criteria:** Track **maximum per-batch importance weight** [35:05](https://youtu.be/jKx7_fOZRzg?t=2105), **percentage of non-zero-advantage groups** [46:04](https://youtu.be/jKx7_fOZRzg?t=2764), **policy entropy** (guarding against both collapse and explosion) [41:50](https://youtu.be/jKx7_fOZRzg?t=2510), **response length & repetition anomalies** [39:50](https://youtu.be/jKx7_fOZRzg?t=2390), **held-out unseen task pass rate**, **infrastructure failure / cost metrics**, and periodic **automated agent trajectory audits** for sandbox or verifier exploits [54:24](https://youtu.be/jKx7_fOZRzg?t=3264)–[55:10](https://youtu.be/jKx7_fOZRzg?t=3310).
 
 ## Key Readings & References
-* [Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping (Ng, Harada, & Russell, ICML 1999)](https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf) — Attached as `slides.pdf`; proves that potential-based shaping $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ is necessary and sufficient to guarantee optimal policy invariance, preserves near-optimal policies, eliminates positive-reward shaping cycles, and demonstrates distance- and subgoal-based potential heuristics `[slides.pdf, pp. 1–10]`.
+* [Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping (Ng, Harada, & Russell, ICML 1999)](https://people.eecs.berkeley.edu/~russell/papers/icml99-shaping.pdf) — Companion paper proving that potential-based shaping $F(s, a, s') = \gamma \Phi(s') - \Phi(s)$ is necessary and sufficient to guarantee optimal policy invariance, preserves near-optimal policies, eliminates positive-reward shaping cycles, and demonstrates distance- and subgoal-based potential heuristics [Ng et al., ICML 1999, pp. 1–10].
 * *Let's Verify Step by Step* (OpenAI) — Early reasoning paper introducing step-annotated Process Reward Models (PRMs), noted as a mechanism for bootstrapping value functions prior to RL [23:05](https://youtu.be/jKx7_fOZRzg?t=1385).
 * *PPO, GRPO, CISPO, GSPO, DAPO, & CTPO* — Family of policy-gradient and clipped importance-sampling algorithms contrasted across critic usage, ratio granularity (current token, prefix, length-normalized sequence), and symmetric vs. asymmetric clipping [32:00](https://youtu.be/jKx7_fOZRzg?t=1920), [34:15](https://youtu.be/jKx7_fOZRzg?t=2055), [43:29](https://youtu.be/jKx7_fOZRzg?t=2609)–[45:31](https://youtu.be/jKx7_fOZRzg?t=2731).
 * *SWE-bench Verified Audit (OpenAI), SWE-bench++, & $\tau$-bench* — Case studies illustrating verifier false negatives (artificial ceilings around $81\%$ and $70\%$–$92\%$) and under-specified tests causing false-positive reward hacking [48:46](https://youtu.be/jKx7_fOZRzg?t=2926)–[50:15](https://youtu.be/jKx7_fOZRzg?t=3015).

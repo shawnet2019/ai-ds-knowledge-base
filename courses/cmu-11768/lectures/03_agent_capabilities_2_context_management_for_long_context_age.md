@@ -4,7 +4,8 @@ item_id: "L03"
 title: "Agent Capabilities 2: Context Management for Long-Context Agents"
 date: "Tue, Sep 1"
 video_url: "https://www.youtube.com/watch?v=AiwCCvFW1uE&list=PLSN0qpDfUvTM&index=3"
-slide_url: "https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-03-long-context.pdf"
+primary_paper_url: "https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf"
 tags: [long-context, kv-caching, context-compaction, linear-attention, sparse-attention, positional-encoding]
 ---
 
@@ -92,5 +93,5 @@ When trajectories exceed the effective context window or cost budget, **context 
 * **Evaluation Criteria:** Do not rely solely on single-turn or synthetic long-context benchmarks (RULER, HELMET, or standard SWE-bench); evaluate compaction and long-context policies on **multi-turn trajectories with mid-session user instructions** and in-the-wild production traces [73:38](https://youtu.be/AiwCCvFW1uE?t=4418), [73:53](https://youtu.be/AiwCCvFW1uE?t=4433). Track TTFT, TPOT, throughput, cache hit rate ($\ge 90\%$), and task completion after compaction [08:01](https://youtu.be/AiwCCvFW1uE?t=481), [55:53](https://youtu.be/AiwCCvFW1uE?t=3353).
 
 ## Key Readings & References
-* [NVIDIA Nemotron 3 Ultra Technical Report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf) — Attached slide/reference document detailing hybrid Mamba-Attention MoE architecture, 1M-token long-context extension, SSM/KV cache quantization, workspace-based search context management, and inference disaggregation.
+* [NVIDIA Nemotron 3 Ultra Technical Report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Ultra-Technical-Report.pdf) — Companion technical report detailing hybrid Mamba-Attention MoE architecture, 1M-token long-context extension, SSM/KV cache quantization, workspace-based search context management, and inference disaggregation.
 * *(No additional reference links were specified in the item metadata.)*

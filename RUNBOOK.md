@@ -9,7 +9,7 @@ This repository separates **local raw collection** (WSL2, gitignored) from **pub
 3. **Paper Collector (`scripts/ingest_paper.py`)**: Downloads ArXiv metadata + `paper.pdf` into `raw/papers/` and builds a tailored synthesis prompt.
 4. **Prompt Prep (`scripts/prep_synthesis.py`)**: Generates `gemini_prompt.md` per lecture/assignment and tracks `[TODO]` vs `[DONE]`.
 5. **LLM Synthesis (NotebookLM Scratchpad)**: Upload only the current item's raw files, paste `gemini_prompt.md`, save the Markdown output, and delete the sources from the scratchpad when done.
-6. **Publisher (`scripts/build_bundles.py`)**: Auto-cleans Markdown fences and GitHub LaTeX delimiters, then compiles `courses/`, `papers/`, and `playbooks/` into per-course `INDEX.md`, `llms.txt`, and `llms-full.txt`.
+6. **Publisher (`scripts/build_bundles.py`) & Validator (`scripts/validate_notes.py`)**: Reads canonical Markdown read-only (never rewrites source notes), normalizes `\(...\)` / `\[...\]` math in generated bundles, preserves YAML frontmatter in `llms-full.txt`, and compiles `courses/`, `papers/`, and `playbooks/` into per-course `INDEX.md`, `llms.txt`, and `llms-full.txt`.
 
 ---
 
@@ -68,12 +68,14 @@ uv run python -m scripts.ingest_paper https://arxiv.org/abs/<arxiv_id> \
 
 ---
 
-## 5. Rebuild Bundles & Push to GitHub
+## 5. Validate, Rebuild Bundles & Push to GitHub
 
-Run after each daily batch (2–3 items). `build_bundles.py` automatically strips accidental outer ```` ```markdown ```` fences and converts `\(...\)` / `\[...\]` LaTeX into GitHub-compatible `$...$` / `$$...$$` math.
+Run after each daily batch (2–3 items). `build_bundles.py` is **non-destructive** (canonical Markdown files in `courses/`, `papers/`, and `playbooks/` are never rewritten), so save notes cleanly without outer ```` ```markdown ```` fences and using GitHub-compatible `$...$` / `$$...$$` math.
 
 ```bash
+uv run python -m scripts.validate_notes
 uv run python -m scripts.build_bundles
+uv run python -m unittest discover -s tests -v
 git add courses/ papers/ playbooks/ llms.txt llms-full.txt
 git commit -m "Add CMU 11-768 <ITEM_IDS> notes and refresh bundles"
 git push
