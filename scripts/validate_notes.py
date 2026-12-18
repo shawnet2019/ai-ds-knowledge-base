@@ -3,10 +3,9 @@ import argparse
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = ("course_id", "item_id", "title", "tags")
 
 
-def validate(path: Path):
+def validate(path: Path, root: Path | None = None):
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---\n"):
         return [f"{path}: missing YAML frontmatter"]
@@ -19,18 +18,26 @@ def validate(path: Path):
         return [f"{path}: invalid YAML: {exc}"]
     if not isinstance(meta, dict):
         return [f"{path}: frontmatter must be a mapping"]
-    errors = [f"{path}: missing required field {k}" for k in REQUIRED if meta.get(k) in (None, "", [])]
+    required = ["title", "tags"]
+    if root is not None:
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
+            relative = path
+        if relative.parts and relative.parts[0] == "courses":
+            required.extend(["course_id", "item_id"])
+    errors = [f"{path}: missing required field {key}" for key in required if meta.get(key) in (None, "", [])]
     if "tags" in meta and not isinstance(meta["tags"], list):
-        errors.append(f"{path}: tags must be a list")
+        errors.append(f"{path}: tags must be a YAML list")
     return errors
 
 
 def main():
     parser = argparse.ArgumentParser(description="Validate canonical knowledge-base Markdown.")
     parser.add_argument("--root", type=Path, default=ROOT)
-    root = parser.parse_args().root
+    root = parser.parse_args().root.resolve()
     files = [p for folder in ("courses", "papers", "playbooks") if (root / folder).exists() for p in (root / folder).rglob("*.md") if p.name not in {"INDEX.md", "README.md"}]
-    errors = [error for path in files for error in validate(path)]
+    errors = [error for path in files for error in validate(path, root)]
     if errors:
         print("\n".join(errors))
         return 1
