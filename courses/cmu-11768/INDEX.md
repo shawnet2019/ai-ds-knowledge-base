@@ -22,6 +22,8 @@
 | L11 | [Training 3: Advanced RL Algorithms](lectures/11_training_3_advanced_rl_algorithms.md) | Tue, Sep 29 | reinforcement-learning, credit-assignment, async-rl, importance-sampling, reward-shaping, on-policy-distillation |
 | L12 | [Training 4: RL Systems](lectures/12_training_4_rl_systems.md) | Thu, Oct 1 | rl-systems, distributed-training, inference-optimization, async-rl, token-in-token-out, multi-lora |
 | L13 | [Safety 1: Agent Safety](lectures/13_safety_1_agent_safety.md) | Tue, Oct 6 | agent-safety, threat-modeling, red-teaming, sandboxing, least-privilege, runtime-monitoring |
+| L14 | [Frameworks 1: OpenHands](lectures/14_frameworks_1_openhands.md) | Thu, Oct 8 | openhands, agent-frameworks, software-agent-sdk, coding-agents, agent-automations, skill-refinement |
+| L15 | [Frameworks 2: Orchestration and Monitoring](lectures/15_frameworks_2_orchestration_and_monitoring.md) | Tue, Oct 20 | workflow-orchestration, langgraph, agent-monitoring, execution-traces, trajectory-analysis, behavioral-clustering |
 
 ## Assignments
 
