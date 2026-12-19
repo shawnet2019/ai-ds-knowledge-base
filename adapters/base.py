@@ -36,6 +36,7 @@ class CourseItem(BaseModel):
     )
     video_url: str | None = None
     repo_url: str | None = None
+    source_url: str | None = None
     extra_urls: dict[str, str] = Field(default_factory=dict)
 
 

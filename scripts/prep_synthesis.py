@@ -24,6 +24,7 @@ def build_item_prompt(manifest: CourseManifest, item: CourseItem, item_dir: Path
         f"- **slides_url:** {item.slides_url or 'null'}",
         f"- **video_url:** {item.video_url or 'null'}",
         f"- **repo_url:** {item.repo_url or 'null'}",
+        f"- **source_url:** {item.source_url or 'null'}",
     ]
     if item.extra_urls:
         meta_lines.append("\n### Reference Links")

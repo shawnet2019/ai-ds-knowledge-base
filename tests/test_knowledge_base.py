@@ -26,6 +26,18 @@ class KnowledgeBaseTests(unittest.TestCase):
         block = "$$\n\\begin{aligned}\na &= 1 \\\\[6pt]\nb &= 2\n\\end{aligned}\n$$"
         self.assertEqual(normalize_latex(block), block)
 
+    def test_course_item_supports_generic_source_url(self):
+        item = CourseItem(
+            item_id="A1",
+            kind="assignment",
+            number=1,
+            title="Assignment 1",
+            slug="a1_assignment_1",
+            source_url="https://example.com/assignment1",
+        )
+        self.assertEqual(item.source_url, "https://example.com/assignment1")
+        self.assertIn('"source_url"', item.model_dump_json())
+
     def test_missing_frontmatter_fails(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "note.md"

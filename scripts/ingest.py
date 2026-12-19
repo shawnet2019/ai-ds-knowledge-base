@@ -104,6 +104,23 @@ def fetch_github_assignment(client: httpx.Client, repo_url: str, out_dir: Path) 
     return ", ".join(saved) if saved else "no-markdown-found"
 
 
+def fetch_source_page(client: httpx.Client, url: str, out_dir: Path) -> str:
+    """Cache a generic HTML source page with its canonical URL."""
+    dest = out_dir / "source.html"
+    if dest.exists() and dest.stat().st_size > 0:
+        return f"cached ({dest.stat().st_size} bytes)"
+    try:
+        resp = client.get(url, follow_redirects=True, timeout=30.0)
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type", "")
+        if "html" not in content_type.lower() and "text" not in content_type.lower():
+            return f"not-html ({content_type or 'unknown'})"
+        dest.write_text(f"<!-- source_url: {url} -->\n{resp.text}", encoding="utf-8")
+        return f"ok ({len(resp.content)} bytes)"
+    except Exception as exc:
+        return f"failed ({type(exc).__name__}: {exc})"
+
+
 def ingest_item(client: httpx.Client, course_raw_dir: Path, item: CourseItem) -> None:
     folder = "lectures" if item.kind == "lecture" else "assignments"
     item_dir = course_raw_dir / folder / item.slug
@@ -117,6 +134,8 @@ def ingest_item(client: httpx.Client, course_raw_dir: Path, item: CourseItem) ->
         statuses.append(f"transcript={fetch_transcript(item.video_url, item_dir)}")
     if item.repo_url:
         statuses.append(f"github={fetch_github_assignment(client, item.repo_url, item_dir)}")
+    if item.source_url:
+        statuses.append(f"source={fetch_source_page(client, item.source_url, item_dir)}")
 
     print(f"  [{item.item_id:<4}] {item.title[:48]:<48} | " + " | ".join(statuses))
 

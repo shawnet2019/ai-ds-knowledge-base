@@ -1,0 +1,24 @@
+course_id: cmu-11711
+title: "11-711: Advanced Natural Language Processing"
+institution: "Carnegie Mellon University"
+term: "Spring 2026"
+instructors:
+  - "Sean Welleck"
+teaching_assistants:
+  - "Dareen Alharthi"
+  - "Daniel Chechelnitsky"
+  - "Weihua Du"
+  - "Ibrahim Aldarmaki"
+  - "Andy Liu"
+  - "Zhen Wu"
+  - "Arnav Yayavaram"
+  - "Siddharth Yayavaram"
+url: "https://cmu-l3.github.io/anlp-spring2026/"
+code_url: "https://github.com/cmu-l3/anlp-spring2026-code"
+tags:
+  - natural-language-processing
+  - language-models
+  - deep-learning
+  - generative-models
+  - llm-training
+  - evaluation
