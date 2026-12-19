@@ -24,6 +24,9 @@
 | L13 | [Safety 1: Agent Safety](lectures/13_safety_1_agent_safety.md) | Tue, Oct 6 | agent-safety, threat-modeling, red-teaming, sandboxing, least-privilege, runtime-monitoring |
 | L14 | [Frameworks 1: OpenHands](lectures/14_frameworks_1_openhands.md) | Thu, Oct 8 | openhands, agent-frameworks, software-agent-sdk, coding-agents, agent-automations, skill-refinement |
 | L15 | [Frameworks 2: Orchestration and Monitoring](lectures/15_frameworks_2_orchestration_and_monitoring.md) | Tue, Oct 20 | workflow-orchestration, langgraph, agent-monitoring, execution-traces, trajectory-analysis, behavioral-clustering |
+| L16 | [Agents and the Future of Work](lectures/16_agents_and_the_future_of_work.md) | Tue, Oct 27 | future-of-work, agent-evaluation, human-agent-collaboration, rubric-evaluation, benchmark-design, agent-safety |
+| L17 | [Interaction 1: Multi-Agent Interaction](lectures/17_interaction_1_multi_agent_interaction.md) | Thu, Oct 29 | multi-agent-systems, agent-coordination, test-time-compute, user-simulators, emergent-communication, scalable-oversight |
+| L18 | [Interaction 2: Human-Agent Interaction](lectures/18_interaction_2_human_agent_interaction.md) | Tue, Nov 10 | human-agent-interaction, mixed-initiative, user-mental-modeling, prediction-powered-inference, rubric-critic, code-comprehension |
 
 ## Assignments
 
