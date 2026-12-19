@@ -21,7 +21,7 @@ def build_item_prompt(manifest: CourseManifest, item: CourseItem, item_dir: Path
         f"- **kind:** {item.kind}",
         f"- **title:** {item.title}",
         f"- **date:** {item.date or 'null'}",
-        f"- **slide_url:** {item.slide_url or 'null'}",
+        f"- **slides_url:** {item.slides_url or 'null'}",
         f"- **video_url:** {item.video_url or 'null'}",
         f"- **repo_url:** {item.repo_url or 'null'}",
     ]

@@ -10,7 +10,7 @@ item_id: "L01"
 title: "Course Overview: What Is an Agent?"
 date: "Tue, Aug 25"
 video_url: "https://www.youtube.com/watch?v=UwfjzyLnvMg&list=PLSN0qpDfUvTM&index=1"
-slide_url: "https://www.cmu-agents.com/slides/lecture-01-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-01-agents.pdf"
 tags: [ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems]
 ---
 
@@ -107,7 +107,7 @@ item_id: "L02"
 title: "Agent Capabilities 1: Tool Use"
 date: "Thu, Aug 27"
 video_url: "https://www.youtube.com/watch?v=jXChFB4JSyw&list=PLSN0qpDfUvTM&index=2"
-slide_url: "https://www.cmu-agents.com/slides/lecture-02-tool-use.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-02-tool-use.pdf"
 tags: [tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation]
 ---
 
@@ -321,7 +321,7 @@ item_id: "L04"
 title: "Agent Capabilities 3: Skills and Memory"
 date: "Thu, Sep 3"
 video_url: "https://www.youtube.com/watch?v=6zigF2a-2Pw&list=PLSN0qpDfUvTM&index=4"
-slide_url: "https://www.cmu-agents.com/slides/lecture-04-memory-and-skills.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-04-memory-and-skills.pdf"
 tags: [agent-memory, agent-skills, progressive-disclosure, skill-induction, workflow-memory, memory-consolidation]
 ---
 
@@ -493,7 +493,7 @@ item_id: "L05"
 title: "Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination"
 date: "Tue, Sep 8"
 video_url: "https://www.youtube.com/watch?v=S8v-dR4s29M&list=PLSN0qpDfUvTM&index=5"
-slide_url: "https://www.cmu-agents.com/slides/lecture-05-planning.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-05-planning.pdf"
 tags: [agent-planning, task-decomposition, multi-agent-coordination, replanning, long-horizon-agents, plan-and-execute]
 ---
 
@@ -719,7 +719,7 @@ item_id: "L06"
 title: "Domains 1: Coding Agents"
 date: "Thu, Sep 10"
 video_url: "https://www.youtube.com/watch?v=1BWeH1oOM7k&list=PLSN0qpDfUvTM&index=6"
-slide_url: "https://www.cmu-agents.com/slides/lecture-06-coding-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-06-coding-agents.pdf"
 tags: [coding-agents, code-models, agent-evaluation, swe-bench, reinforcement-learning, code-world-models]
 ---
 
@@ -928,7 +928,7 @@ item_id: "L07"
 title: "Computer Use Agents"
 date: "Tue, Sep 15"
 video_url: "https://www.youtube.com/watch?v=jwGluLrrqjQ&list=PLSN0qpDfUvTM&index=7"
-slide_url: "https://www.cmu-agents.com/slides/lecture-07-computer-use-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-07-computer-use-agents.pdf"
 tags: [computer-use-agents, gui-agents, vision-language-models, agent-evaluation, simulated-environments, reinforcement-learning]
 ---
 
@@ -1466,7 +1466,7 @@ item_id: "L10"
 title: "Domains 3: Deep Research Agents"
 date: "Thu, Sep 24"
 video_url: "https://www.youtube.com/watch?v=nKUBrXFQBUM&list=PLSN0qpDfUvTM&index=10"
-slide_url: "https://www.cmu-agents.com/slides/lecture-10-deep-research-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-10-deep-research-agents.pdf"
 tags: [deep-research-agents, rubric-evaluation, reinforcement-learning, evolving-rubrics, reasoning-aware-retrieval, citation-verification]
 ---
 
@@ -1869,7 +1869,7 @@ item_id: "L12"
 title: "Training 4: RL Systems"
 date: "Thu, Oct 1"
 video_url: "https://www.youtube.com/watch?v=dwR6NP9nI-8&list=PLSN0qpDfUvTM&index=12"
-slide_url: "https://www.cmu-agents.com/slides/lecture-12-rl-systems.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-12-rl-systems.pdf"
 tags: [rl-systems, distributed-training, inference-optimization, async-rl, token-in-token-out, multi-lora]
 ---
 

@@ -4,7 +4,7 @@ item_id: "L07"
 title: "Computer Use Agents"
 date: "Tue, Sep 15"
 video_url: "https://www.youtube.com/watch?v=jwGluLrrqjQ&list=PLSN0qpDfUvTM&index=7"
-slide_url: "https://www.cmu-agents.com/slides/lecture-07-computer-use-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-07-computer-use-agents.pdf"
 tags: [computer-use-agents, gui-agents, vision-language-models, agent-evaluation, simulated-environments, reinforcement-learning]
 ---
 

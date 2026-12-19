@@ -4,7 +4,7 @@ item_id: "L12"
 title: "Training 4: RL Systems"
 date: "Thu, Oct 1"
 video_url: "https://www.youtube.com/watch?v=dwR6NP9nI-8&list=PLSN0qpDfUvTM&index=12"
-slide_url: "https://www.cmu-agents.com/slides/lecture-12-rl-systems.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-12-rl-systems.pdf"
 tags: [rl-systems, distributed-training, inference-optimization, async-rl, token-in-token-out, multi-lora]
 ---
 

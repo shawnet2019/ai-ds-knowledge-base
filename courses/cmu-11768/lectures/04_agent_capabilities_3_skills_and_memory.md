@@ -4,7 +4,7 @@ item_id: "L04"
 title: "Agent Capabilities 3: Skills and Memory"
 date: "Thu, Sep 3"
 video_url: "https://www.youtube.com/watch?v=6zigF2a-2Pw&list=PLSN0qpDfUvTM&index=4"
-slide_url: "https://www.cmu-agents.com/slides/lecture-04-memory-and-skills.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-04-memory-and-skills.pdf"
 tags: [agent-memory, agent-skills, progressive-disclosure, skill-induction, workflow-memory, memory-consolidation]
 ---
 

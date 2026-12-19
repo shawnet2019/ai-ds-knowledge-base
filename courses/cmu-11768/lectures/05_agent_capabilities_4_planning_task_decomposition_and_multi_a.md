@@ -4,7 +4,7 @@ item_id: "L05"
 title: "Agent Capabilities 4: Planning, Task Decomposition, and Multi-Agent Coordination"
 date: "Tue, Sep 8"
 video_url: "https://www.youtube.com/watch?v=S8v-dR4s29M&list=PLSN0qpDfUvTM&index=5"
-slide_url: "https://www.cmu-agents.com/slides/lecture-05-planning.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-05-planning.pdf"
 tags: [agent-planning, task-decomposition, multi-agent-coordination, replanning, long-horizon-agents, plan-and-execute]
 ---
 

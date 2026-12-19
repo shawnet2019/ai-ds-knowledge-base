@@ -4,7 +4,7 @@ import re
 from abc import ABC, abstractmethod
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 def slugify(text: str, max_len: int = 60) -> str:
@@ -30,7 +30,10 @@ class CourseItem(BaseModel):
     title: str
     slug: str
     date: str | None = None
-    slide_url: str | None = None
+    slides_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("slides_url", "slide_url"),
+    )
     video_url: str | None = None
     repo_url: str | None = None
     extra_urls: dict[str, str] = Field(default_factory=dict)

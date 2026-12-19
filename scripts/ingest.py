@@ -111,8 +111,8 @@ def ingest_item(client: httpx.Client, course_raw_dir: Path, item: CourseItem) ->
     (item_dir / "meta.json").write_text(item.model_dump_json(indent=2), encoding="utf-8")
 
     statuses: list[str] = []
-    if item.slide_url:
-        statuses.append(f"slides={fetch_slides(client, item.slide_url, item_dir)}")
+    if item.slides_url:
+        statuses.append(f"slides={fetch_slides(client, item.slides_url, item_dir)}")
     if item.video_url:
         statuses.append(f"transcript={fetch_transcript(item.video_url, item_dir)}")
     if item.repo_url:

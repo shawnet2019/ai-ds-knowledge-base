@@ -4,7 +4,7 @@ item_id: "L01"
 title: "Course Overview: What Is an Agent?"
 date: "Tue, Aug 25"
 video_url: "https://www.youtube.com/watch?v=UwfjzyLnvMg&list=PLSN0qpDfUvTM&index=1"
-slide_url: "https://www.cmu-agents.com/slides/lecture-01-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-01-agents.pdf"
 tags: [ai-agents, agent-harness, react-loop, tool-use, reinforcement-learning, llm-systems]
 ---
 

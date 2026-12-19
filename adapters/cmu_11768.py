@@ -22,10 +22,10 @@ def parse_schedule_card(card: dict, lec_num: int) -> CourseItem | None:
     date_str = lines[0]
     title = lines[1]
 
-    slide_url, video_url, extra_urls = classify_schedule_links(card["links"], BASE_URL)
+    slides_url, video_url, extra_urls = classify_schedule_links(card["links"], BASE_URL)
 
     # Skip non-lecture calendar entries (e.g., holidays, project hours) with no media
-    if not slide_url and not video_url:
+    if not slides_url and not video_url:
         return None
 
     return CourseItem(
@@ -35,7 +35,7 @@ def parse_schedule_card(card: dict, lec_num: int) -> CourseItem | None:
         title=title,
         slug=f"{lec_num:02d}_{slugify(title)}",
         date=date_str,
-        slide_url=slide_url,
+        slides_url=slides_url,
         video_url=video_url,
         extra_urls=extra_urls,
     )
@@ -141,7 +141,7 @@ if __name__ == "__main__":
     print(f"Assignments found: {len(assignments)}\n")
     for item in manifest.items:
         flags = []
-        if item.slide_url:
+        if item.slides_url:
             flags.append("PDF")
         if item.video_url:
             flags.append("YT")

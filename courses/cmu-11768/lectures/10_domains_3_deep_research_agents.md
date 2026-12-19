@@ -4,7 +4,7 @@ item_id: "L10"
 title: "Domains 3: Deep Research Agents"
 date: "Thu, Sep 24"
 video_url: "https://www.youtube.com/watch?v=nKUBrXFQBUM&list=PLSN0qpDfUvTM&index=10"
-slide_url: "https://www.cmu-agents.com/slides/lecture-10-deep-research-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-10-deep-research-agents.pdf"
 tags: [deep-research-agents, rubric-evaluation, reinforcement-learning, evolving-rubrics, reasoning-aware-retrieval, citation-verification]
 ---
 

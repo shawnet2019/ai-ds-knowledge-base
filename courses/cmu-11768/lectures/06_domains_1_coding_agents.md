@@ -4,7 +4,7 @@ item_id: "L06"
 title: "Domains 1: Coding Agents"
 date: "Thu, Sep 10"
 video_url: "https://www.youtube.com/watch?v=1BWeH1oOM7k&list=PLSN0qpDfUvTM&index=6"
-slide_url: "https://www.cmu-agents.com/slides/lecture-06-coding-agents.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-06-coding-agents.pdf"
 tags: [coding-agents, code-models, agent-evaluation, swe-bench, reinforcement-learning, code-world-models]
 ---
 

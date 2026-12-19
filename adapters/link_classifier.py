@@ -12,13 +12,13 @@ def classify_schedule_links(
     links: Iterable[dict[str, str]],
     base_url: str,
 ) -> tuple[str | None, str | None, dict[str, str]]:
-    """Classify course schedule links into (slide_url, video_url, extra_urls).
+    """Classify course schedule links into (slides_url, video_url, extra_urls).
 
     Only links explicitly labeled as slides or hosted under `<base_url>/slides/`
-    populate `slide_url`; external paper/report PDFs go to `extra_urls`.
+    populate `slides_url`; external paper/report PDFs go to `extra_urls`.
     Explicit recording links take precedence over secondary YouTube references.
     """
-    slide_url: str | None = None
+    slides_url: str | None = None
     video_url: str | None = None
     video_is_recording = False
     extra_urls: dict[str, str] = {}
@@ -38,8 +38,8 @@ def classify_schedule_links(
         is_video_link = "youtube.com" in lower_href or "youtu.be" in lower_href or is_recording_link
 
         if is_slide_link:
-            if slide_url is None:
-                slide_url = href
+            if slides_url is None:
+                slides_url = href
             else:
                 extra_urls[label or _fallback_label(href)] = href
         elif is_video_link:
@@ -55,4 +55,4 @@ def classify_schedule_links(
         else:
             extra_urls[label or _fallback_label(href)] = href
 
-    return slide_url, video_url, extra_urls
+    return slides_url, video_url, extra_urls

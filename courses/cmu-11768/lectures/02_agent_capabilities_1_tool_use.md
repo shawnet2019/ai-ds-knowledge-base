@@ -4,7 +4,7 @@ item_id: "L02"
 title: "Agent Capabilities 1: Tool Use"
 date: "Thu, Aug 27"
 video_url: "https://www.youtube.com/watch?v=jXChFB4JSyw&list=PLSN0qpDfUvTM&index=2"
-slide_url: "https://www.cmu-agents.com/slides/lecture-02-tool-use.pdf"
+slides_url: "https://www.cmu-agents.com/slides/lecture-02-tool-use.pdf"
 tags: [tool-use, constrained-decoding, codeact, mcp, parallel-tool-calling, agent-evaluation]
 ---
 
