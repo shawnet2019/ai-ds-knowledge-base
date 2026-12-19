@@ -13,6 +13,32 @@ from adapters.base import BaseAdapter, CourseItem, CourseManifest, CourseMetadat
 
 BASE_URL = "https://cmu-l3.github.io/anlp-spring2026/"
 COURSE_YAML = Path("courses/cmu-11711/course.yaml")
+VIDEO_PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLqC25OT8ZpD15emhQhNjRLym77-sp2kAx"
+VIDEO_URLS = {
+    1: "https://www.youtube.com/watch?v=dnnBCi-qd0Q",
+    2: "https://www.youtube.com/watch?v=TVA86i4hqKI",
+    3: "https://www.youtube.com/watch?v=Ry-4oRYXtfA",
+    4: "https://www.youtube.com/watch?v=Q459NFqqs2Q",
+    5: "https://www.youtube.com/watch?v=whXoXa0dPUc",
+    6: "https://www.youtube.com/watch?v=gFK1JvdtlP4",
+    7: "https://www.youtube.com/watch?v=cw5aGZ4Mid4",
+    8: "https://www.youtube.com/watch?v=es9IPCOgQgs",
+    9: "https://www.youtube.com/watch?v=MRtYdi4CdmA",
+    10: "https://www.youtube.com/watch?v=uoM32c4BQ-g",
+    11: "https://www.youtube.com/watch?v=1fClfAI6hmA",
+    12: "https://www.youtube.com/watch?v=tvZyZ2uNZqY",
+    13: "https://www.youtube.com/watch?v=jkZv7zCSYPo",
+    14: "https://www.youtube.com/watch?v=6h91BZUX2QA",
+    15: "https://www.youtube.com/watch?v=EVt3hulvnl0",
+    16: "https://www.youtube.com/watch?v=_6lgEwYkqSg",
+    17: "https://www.youtube.com/watch?v=KtlCL-4PfCE",
+    18: "https://www.youtube.com/watch?v=VPcsAiUyu3Q",
+    19: "https://www.youtube.com/watch?v=Zj2qroYn-Rw",
+    20: "https://www.youtube.com/watch?v=Nqss-k3icXE",
+    21: "https://www.youtube.com/watch?v=JpW5dl6H-wU",
+    22: "https://www.youtube.com/watch?v=pSWrrq0D6M4",
+    23: "https://www.youtube.com/watch?v=ZRA00pilC6k",
+}
 
 
 class _ScheduleParser(HTMLParser):
@@ -131,6 +157,8 @@ def _title_from_description(description: str) -> str:
     title = description
     for marker in ("[slides]", "[code]"):
         title = title.split(marker, 1)[0]
+    if "|" in title:
+        title = title.split("|", 1)[1].strip()
     category_prefix = re.compile(
         r"^(?:Fundamentals|Architectures(?:\s+[IVX]+)?|Learning & Inference|"
         r"Learning(?:\s+[IVX]+)?|"
@@ -149,7 +177,7 @@ def _title_from_description(description: str) -> str:
 
 
 def parse_schedule_row(row: dict, lecture_number: int) -> CourseItem | None:
-    if row.get("type", "").strip().lower() != "lecture":
+    if not row.get("type", "").strip().lower().startswith("lecture"):
         return None
     title = _title_from_description(row.get("title", ""))
     if not title:
@@ -174,6 +202,7 @@ def parse_schedule_row(row: dict, lecture_number: int) -> CourseItem | None:
         slug=f"{lecture_number:02d}_{slugify(title)}",
         date=_date_from_event(row.get("event", "")),
         slides_url=row.get("slides_url"),
+        video_url=VIDEO_URLS.get(lecture_number),
         extra_urls=extra_urls,
     )
 

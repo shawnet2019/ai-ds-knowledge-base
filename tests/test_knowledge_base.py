@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from adapters.base import CourseItem
-from adapters.cmu_11711 import _title_from_description
+from adapters.cmu_11711 import VIDEO_URLS, _title_from_description, parse_schedule_row
 from adapters.link_classifier import classify_schedule_links
 from scripts.build_bundles import normalize_latex, parse_markdown
 from scripts.validate_notes import validate
@@ -47,10 +47,28 @@ class KnowledgeBaseTests(unittest.TestCase):
             "Learning & Inference Learning I: Pretraining [slides] [code]": "Pretraining",
             "RL and Agents Reinforcement Learning I: Fundamentals [slides] [code]": "Fundamentals",
             "Scaling and Efficiency Quantization [slides] [code]": "Quantization",
+            "Guest Lecture: Akari Asai | Modeling Modeling I: Retrieval and RAG [slides]": "Retrieval and RAG",
         }
         for source, expected in cases.items():
             with self.subTest(source=source):
                 self.assertEqual(_title_from_description(source), expected)
+
+    def test_cmu_11711_lecture_gets_video_url_and_guest_lecture_is_included(self):
+        item = parse_schedule_row(
+            {
+                "type": "Lecture Guest Lecture: Akari Asai",
+                "title": "Guest Lecture: Akari Asai | Modeling Modeling I: Retrieval and RAG [slides]",
+                "event": "# 10 02/12/2026",
+                "slides_url": "https://example.com/rag.pdf",
+                "code_url": None,
+                "main_readings": [],
+                "additional_readings": [],
+            },
+            10,
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item.title, "Retrieval and RAG")
+        self.assertEqual(item.video_url, VIDEO_URLS[10])
 
     def test_missing_frontmatter_fails(self):
         with tempfile.TemporaryDirectory() as d:
