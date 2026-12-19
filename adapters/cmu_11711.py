@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin
@@ -130,8 +131,20 @@ def _title_from_description(description: str) -> str:
     title = description
     for marker in ("[slides]", "[code]"):
         title = title.split(marker, 1)[0]
-    if ": " in title:
-        title = title.split(": ", 1)[1]
+    category_prefix = re.compile(
+        r"^(?:Fundamentals|Architectures(?:\s+[IVX]+)?|Learning & Inference|"
+        r"Learning(?:\s+[IVX]+)?|"
+        r"Inference(?:\s+[IVX]+)?|Modeling(?:\s+[IVX]+)?|Evaluation|"
+        r"Reinforcement Learning(?:\s+[IVX]+)?|RL and Agents|Scaling and Efficiency)"
+        r"(?::)?\s+"
+    )
+    title = category_prefix.sub("", title, count=1)
+    duplicate_category_prefix = re.compile(
+        r"^(?:Fundamentals|Architectures(?:\s+[IVX]+)?|Learning(?:\s+[IVX]+)?|"
+        r"Inference(?:\s+[IVX]+)?|Modeling(?:\s+[IVX]+)?|"
+        r"Reinforcement Learning(?:\s+[IVX]+)?)(?::)\s+"
+    )
+    title = duplicate_category_prefix.sub("", title, count=1)
     return title.strip()
 
 

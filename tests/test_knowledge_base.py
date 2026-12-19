@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from adapters.base import CourseItem
+from adapters.cmu_11711 import _title_from_description
 from adapters.link_classifier import classify_schedule_links
 from scripts.build_bundles import normalize_latex, parse_markdown
 from scripts.validate_notes import validate
@@ -37,6 +38,19 @@ class KnowledgeBaseTests(unittest.TestCase):
         )
         self.assertEqual(item.source_url, "https://example.com/assignment1")
         self.assertIn('"source_url"', item.model_dump_json())
+
+    def test_cmu_11711_schedule_category_prefixes_are_removed(self):
+        cases = {
+            "Fundamentals Introduction & Fundamentals [slides] [code]": "Introduction & Fundamentals",
+            "Fundamentals Fundamentals: Learned Representations [slides] [code]": "Learned Representations",
+            "Architectures Architectures I: Recurrent Neural Networks [slides] [code]": "Recurrent Neural Networks",
+            "Learning & Inference Learning I: Pretraining [slides] [code]": "Pretraining",
+            "RL and Agents Reinforcement Learning I: Fundamentals [slides] [code]": "Fundamentals",
+            "Scaling and Efficiency Quantization [slides] [code]": "Quantization",
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(_title_from_description(source), expected)
 
     def test_missing_frontmatter_fails(self):
         with tempfile.TemporaryDirectory() as d:
