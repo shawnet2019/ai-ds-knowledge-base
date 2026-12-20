@@ -5,6 +5,7 @@
 ## 11-711: Advanced Natural Language Processing (cmu-11711)
 
 - [L01: Introduction & Fundamentals](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11711/lectures/01_introduction_fundamentals.md) — tags: natural-language-processing, machine-learning, representation-learning, generative-models, inference
+- [L02: Learned Representations](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11711/lectures/02_learned_representations.md) — tags: tokenization, subword-models, word-embeddings, neural-networks, backpropagation
 
 ## 11-768: AI Agents (cmu-11768)
 

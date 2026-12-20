@@ -11,3 +11,12 @@ dependencies = [
     "pyyaml>=6.0.4",
     "youtube-transcript-api>=1.2.6",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
