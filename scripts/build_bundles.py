@@ -72,7 +72,21 @@ def main():
             hits = [r.split(":", 1)[1] if r.startswith(cid + ":") else "Course" for r in refs if isinstance(r, str) and (r == cid or r.startswith(cid + ":"))]
             if hits:
                 cpapers.append((row, hits))
-        lines = [f"# {cm.get('title', course.name)}", "", f"- **Institution:** {cm.get('institution', '')}", f"- **Term:** {cm.get('term', '')}", f"- **Instructors:** {', '.join(cm.get('instructors', []))}", f"- **Course URL:** {cm.get('url', '')}", "", "## Lectures", "", "| ID | Title | Date | Tags |", "|---|---|---|---|"]
+        lines = [
+            f"# {cm.get('title', course.name)}",
+            "",
+            f"- **Institution:** {cm.get('institution', '')}",
+            f"- **Term:** {cm.get('term', '')}",
+            f"- **Instructors:** {', '.join(cm.get('instructors', []))}",
+        ]
+        if cm.get("teaching_assistants"):
+            lines.append(f"- **Teaching assistants:** {', '.join(cm['teaching_assistants'])}")
+        lines.append(f"- **Course URL:** {cm.get('url', '')}")
+        if cm.get("code_url"):
+            lines.append(f"- **Code repository:** {cm['code_url']}")
+        if cm.get("playlist_url"):
+            lines.append(f"- **Lecture playlist:** {cm['playlist_url']}")
+        lines += ["", "## Lectures", "", "| ID | Title | Date | Tags |", "|---|---|---|---|"]
         for p, m, _, _ in lectures:
             lines.append(f"| {m.get('item_id', '-')} | [{m.get('title', p.stem)}](lectures/{p.name}) | {m.get('date', '-')} | {', '.join(m.get('tags', []))} |")
         lines += ["", "## Assignments", "", "| ID | Title | Tags |", "|---|---|---|"]

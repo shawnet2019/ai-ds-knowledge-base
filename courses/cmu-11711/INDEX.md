@@ -3,7 +3,10 @@
 - **Institution:** Carnegie Mellon University
 - **Term:** Spring 2026
 - **Instructors:** Sean Welleck
+- **Teaching assistants:** Dareen Alharthi, Daniel Chechelnitsky, Weihua Du, Ibrahim Aldarmaki, Andy Liu, Zhen Wu, Arnav Yayavaram, Siddharth Yayavaram
 - **Course URL:** https://cmu-l3.github.io/anlp-spring2026/
+- **Code repository:** https://github.com/cmu-l3/anlp-spring2026-code
+- **Lecture playlist:** https://www.youtube.com/playlist?list=PLqC25OT8ZpD15emhQhNjRLym77-sp2kAx
 
 ## Lectures
 
