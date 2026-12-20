@@ -1,4 +1,8 @@
+import tempfile
 import unittest
+from pathlib import Path
+
+from scripts.ingest import fetch_extra_resource
 
 from adapters.base import CourseMetadata
 from adapters.cmu_11711 import _ScheduleParser, parse_assignments, parse_schedule_row
@@ -66,6 +70,26 @@ class CMU11711AdapterTests(unittest.TestCase):
         ])
         self.assertEqual([item.item_id for item in items], ["A1", "A3", "A4"])
         self.assertEqual(items[0].source_url, "https://example.org/assignment1")
+
+    def test_extra_resource_ingestion_caches_downloaded_file(self):
+        class Response:
+            content = b"%PDF-test"
+            headers = {"content-type": "application/pdf"}
+            url = "https://example.org/reading.pdf"
+
+            def raise_for_status(self):
+                return None
+
+        class Client:
+            def get(self, *args, **kwargs):
+                return Response()
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = fetch_extra_resource(Client(), "main_reading:Paper A", "https://example.org/reading.pdf", Path(directory))
+            self.assertIn("ok", result)
+            cached = list((Path(directory) / "resources").rglob("*.pdf"))
+            self.assertEqual(len(cached), 1)
+            self.assertEqual(cached[0].read_bytes(), b"%PDF-test")
 
     def test_assignment_parser_accepts_hyphenated_number(self):
         items = parse_assignments([
