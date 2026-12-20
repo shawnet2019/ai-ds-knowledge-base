@@ -4,7 +4,7 @@ import re
 from abc import ABC, abstractmethod
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 def slugify(text: str, max_len: int = 60) -> str:
@@ -14,17 +14,23 @@ def slugify(text: str, max_len: int = 60) -> str:
 
 
 class CourseMetadata(BaseModel):
-    course_id: str  # e.g., "cmu-11768"
+    """Shared course metadata; reject misspelled or unconsumed YAML fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    course_id: str
     title: str
     institution: str
     term: str
     instructors: list[str] = Field(default_factory=list)
+    teaching_assistants: list[str] = Field(default_factory=list)
     url: str
+    code_url: str | None = None
     tags: list[str] = Field(default_factory=list)
 
 
 class CourseItem(BaseModel):
-    item_id: str  # e.g., "L01", "A1"
+    item_id: str
     kind: Literal["lecture", "assignment", "reading", "recitation"]
     number: int
     title: str
