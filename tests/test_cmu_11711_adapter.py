@@ -44,7 +44,7 @@ class CMU11711AdapterTests(unittest.TestCase):
         item = parse_schedule_row(parser.rows[0], 1)
         self.assertIsNotNone(item)
         self.assertEqual(item.title, "Introduction & Fundamentals")
-        self.assertEqual(item.slides_url, "https://cmu-l3.github.io/anlp-spring2026/slides/intro.pdf")
+        self.assertEqual(item.slides_url, "https://cmu-l3.github.io/slides/intro.pdf")
         self.assertIn("code", item.extra_urls)
         self.assertIn("main_readings:Paper A", item.extra_urls)
 
