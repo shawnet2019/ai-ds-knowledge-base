@@ -19,9 +19,11 @@ class CMU11711AdapterTests(unittest.TestCase):
             teaching_assistants=["Dareen Alharthi"],
             url="https://cmu-l3.github.io/anlp-spring2026/",
             code_url="https://github.com/cmu-l3/anlp-spring2026-code",
+            playlist_url="https://www.youtube.com/playlist?list=PLqC25OT8ZpD15emhQhNjRLym77-sp2kAx",
         )
         self.assertEqual(metadata.teaching_assistants, ["Dareen Alharthi"])
         self.assertIn("cmu-l3/anlp-spring2026-code", metadata.code_url)
+        self.assertIn("PLqC25OT8ZpD15emhQhNjRLym77-sp2kAx", metadata.playlist_url)
 
     def test_schedule_parser_collects_code_and_readings(self):
         parser = _ScheduleParser()
