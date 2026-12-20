@@ -9,6 +9,7 @@
 
 | ID | Title | Date | Tags |
 |---|---|---|---|
+| L01 | [Introduction & Fundamentals](lectures/01_introduction_fundamentals.md) | 01/13/2026 | natural-language-processing, machine-learning, representation-learning, generative-models, inference |
 
 ## Assignments
 
