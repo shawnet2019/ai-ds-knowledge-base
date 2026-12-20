@@ -27,6 +27,8 @@
 | L16 | [Agents and the Future of Work](lectures/16_agents_and_the_future_of_work.md) | Tue, Oct 27 | future-of-work, agent-evaluation, human-agent-collaboration, rubric-evaluation, benchmark-design, agent-safety |
 | L17 | [Interaction 1: Multi-Agent Interaction](lectures/17_interaction_1_multi_agent_interaction.md) | Thu, Oct 29 | multi-agent-systems, agent-coordination, test-time-compute, user-simulators, emergent-communication, scalable-oversight |
 | L18 | [Interaction 2: Human-Agent Interaction](lectures/18_interaction_2_human_agent_interaction.md) | Tue, Nov 10 | human-agent-interaction, mixed-initiative, user-mental-modeling, prediction-powered-inference, rubric-critic, code-comprehension |
+| L19 | [Search 1: Reranking and Critic Models](lectures/19_search_1_reranking_and_critic_models.md) | Thu, Nov 12 | test-time-compute, repeated-sampling, best-of-n, self-consistency, iterative-refinement, harness-optimization |
+| L20 | [Search 2: Tree Search](lectures/20_search_2_tree_search.md) | Tue, Nov 17 | tree-search, mcts, world-models, test-time-compute, task-decomposition, multi-agent-planning |
 
 ## Assignments
 
