@@ -26,6 +26,7 @@ class CourseMetadata(BaseModel):
     teaching_assistants: list[str] = Field(default_factory=list)
     url: str
     code_url: str | None = None
+    playlist_url: str | None = None
     tags: list[str] = Field(default_factory=list)
 
 
