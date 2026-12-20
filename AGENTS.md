@@ -50,9 +50,9 @@ uv run python -m scripts.prep_synthesis --course cmu-11768
   2. Post a short batch summary comment (`add_issue_comment`) with the commit hash, tags, and total bundled doc count.
 
 ## 5. Remaining Paced Schedule & Source Notes
-- **Batch 4 (Next):** `L14` (`slides.pdf` + `transcript.md`), `L15` (`slides.pdf` + YouTube `87DyyMV0kCY`; synthesize from `slides.pdf` only if transcript is unavailable and note it), `ReAct (2210.03629)` (`raw/papers/`).
-- **Batch 5:** `L16`, `L17`, `L18` (`slides.pdf` only; refresh later when videos post). **Heads-up:** Before `L16`, re-run `uv run python -m adapters.cmu_11768` and replace cached `raw/cmu-11768/lectures/16_agents_and_the_future_of_work/slides.pdf` (pre-PR #2 cache pointed to Stanford's paper).
-- **Batch 6:** `L19`, `L20`, `L21` (`slides.pdf` only; refresh later when videos post).
+- **Completed:** `L01–L18` (`L01–L14` from `slides.pdf` + `transcript.md`; `L15–L18` from `slides.pdf` only, refresh later when lecture recordings post) and `Toolformer (2302.04761)`.
+- **Batch 6 (Next):** `L19`, `L20`, `L21` (`slides.pdf` only; refresh later when videos post).
+- **Carried Over:** `ReAct (2210.03629)` (`raw/papers/2210.03629_react_synergizing_reasoning_and_acting_in_lan/paper.pdf`) — fold into Batch 8 mini-batch 1 or run as a dedicated paper slot.
 - **Batch 7:** `A1`, `A2`, `A3` (`README.md` + `ASSIGNMENT.md`).
-- **Batch 8:** 5–7 recurring pillar papers (2 mini-batches of 3–4 via `scripts.ingest_paper`).
+- **Batch 8:** `ReAct (2210.03629)` + 5–7 recurring pillar papers (2–3 mini-batches of 3 via `scripts.ingest_paper`).
 - **Stage 2:** `playbooks/` synthesis + DuckDB FTS index.

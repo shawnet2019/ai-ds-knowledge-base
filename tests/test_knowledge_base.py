@@ -283,6 +283,19 @@ class KnowledgeBaseTests(unittest.TestCase):
         self.assertIsNone(video_url)
         self.assertIn("Canaries paper", extra_urls)
 
+    def test_link_classifier_does_not_treat_external_youtube_talk_as_recording(self):
+        links = [
+            {"text": "Lecture 15 slides", "href": "https://www.cmu-agents.com/slides/lecture-15-orchestration-and-monitoring.pdf"},
+            {"text": "Black Hat USA 2026: OpenAI Hugging Face incident", "href": "https://www.youtube.com/watch?v=87DyyMV0kCY"},
+        ]
+        slides_url, video_url, extra_urls = classify_schedule_links(links, "https://www.cmu-agents.com")
+        self.assertEqual(slides_url, "https://www.cmu-agents.com/slides/lecture-15-orchestration-and-monitoring.pdf")
+        self.assertIsNone(video_url)
+        self.assertEqual(
+            extra_urls["Black Hat USA 2026: OpenAI Hugging Face incident"],
+            "https://www.youtube.com/watch?v=87DyyMV0kCY",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

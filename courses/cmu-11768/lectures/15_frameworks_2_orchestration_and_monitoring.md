@@ -3,14 +3,14 @@ course_id: "cmu-11768"
 item_id: "L15"
 title: "Frameworks 2: Orchestration and Monitoring"
 date: "Tue, Oct 20"
-video_url: "https://www.youtube.com/watch?v=87DyyMV0kCY"
 slides_url: "https://www.cmu-agents.com/slides/lecture-15-orchestration-and-monitoring.pdf"
+reference_urls: ["https://www.youtube.com/watch?v=87DyyMV0kCY"]
 tags: [workflow-orchestration, langgraph, agent-monitoring, execution-traces, trajectory-analysis, behavioral-clustering]
 ---
 
 # L15: Frameworks 2: Orchestration and Monitoring
 
-> **Source Note:** Synthesized strictly from `slides.pdf` (39 slides, Daniel Fried, CMU 11-768, Oct 20, 2026) and item metadata. No local `transcript.md` was available for YouTube video `87DyyMV0kCY` at synthesis time; all citations reference `[Slide N]` and can be refreshed with video timestamps once a transcript is ingested.
+> **Source Note:** Synthesized strictly from `slides.pdf` (39 slides, Daniel Fried, CMU 11-768, Oct 20, 2026) and item metadata. No lecture recording or transcript was available at synthesis time (YouTube video `87DyyMV0kCY`, previously captured in `video_url`, is the referenced Black Hat USA 2026 OpenAI Hugging Face incident talk rather than the lecture recording); all citations reference `[Slide N]` and can be refreshed with video timestamps once a recording is published.
 
 ## Executive Summary
 While open-ended single agents determine their own trajectory through a model–tool loop, production workflows with known procedures often require stronger **consistency**, **cost/latency efficiency**, and **testability** than prompting alone provides. Orchestration frameworks such as **LangGraph** address this by letting developers encode fixed and conditional control flow, typed shared state, persistent checkpoints, retry policies, and human-in-the-loop interrupts in application code while delegating targeted judgments and generation steps to LLMs [Slides 2–17]. Once agents and workflows run at scale, single-run execution traces (e.g., **LangSmith**) remain essential for debugging known bugs but cannot surface systemic regressions or unknown misbehaviors across thousands—or billions—of trajectories [Slides 18–19, 25, 38]. Scalable monitoring therefore pairs hypothesis-driven trajectory comparison and metadata querying (**Docent**) with unsupervised action summarization, 2D embedding, and kernel-density diffing (**Hodoscope**, **Embedding Atlas**) to uncover unanticipated failure modes and benchmark exploits [Slides 26–38].
@@ -265,4 +265,4 @@ Production security and safety incidents operate far beyond human reading capaci
 * [Docent: No-timeout task comparison](https://docent.transluce.org/dashboard/9bafeb94-3f6e-4d03-bd01-1ae8476e3f6e/analysis-plan/772c0920-0b0f-4355-a009-825d1dd553b4) — Course Docent SQL metadata analysis showing the ranking reversal (`0.500` vs. `0.429`) across the 28 no-timeout tasks [Slides 30–31].
 * [Hodoscope: Unsupervised Monitoring for AI Misbehaviors](https://arxiv.org/abs/2604.11072) & [Hodoscope announcement](https://hodoscope.dev/blog/announcement.html) — CMU paper and overview introducing action summarization, 2D t-SNE embedding, and per-group KDE density diffing to surface unknown exploits in `Commit0`, `ImpossibleBench`, and `SWE-bench` [Slides 25, 33–37].
 * [Embedding Atlas](https://apple.github.io/embedding-atlas/) — Apple's interactive large-scale embedding visualization tool cited alongside Hodoscope for exploring behavioral clusters [Slides 34–35].
-* [OpenAI: Hugging Face incident and the road ahead](https://openai.com/index/hugging-face-incident-and-the-road-ahead/) — Incident report overview illustrating trajectory review at industrial scale (over 7 billion trajectories and 3 million GPU hours) [Slide 38].
+* [OpenAI: Hugging Face incident and the road ahead](https://openai.com/index/hugging-face-incident-and-the-road-ahead/) & [Black Hat USA 2026 talk (YouTube)](https://www.youtube.com/watch?v=87DyyMV0kCY) — Incident report overview and Black Hat USA 2026 talk illustrating trajectory review at industrial scale (over 7 billion trajectories and 3 million GPU hours) [Slide 38].

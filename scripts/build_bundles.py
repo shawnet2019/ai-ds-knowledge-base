@@ -82,13 +82,15 @@ def main():
         for (p, m, _, _), refs in cpapers:
             lines.append(f"| [{m.get('title', p.stem)}](../../papers/{p.name}) | {m.get('year', '-')} | {', '.join(refs)} | {', '.join(m.get('tags', []))} |")
         (course / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        index += [f"## {cm.get('title', course.name)} ({cid})", ""]
-        for p, m, fm, body in lectures + assignments:
-            rel = p.as_posix()
-            index.append(f"- [{m.get('item_id', '')}: {m.get('title', p.stem)}]({RAW}/{rel}) — tags: {', '.join(m.get('tags', []))}")
-            full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
-            count += 1
-        index.append("")
+        items = lectures + assignments
+        if items:
+            index += [f"## {cm.get('title', course.name)} ({cid})", ""]
+            for p, m, fm, body in items:
+                rel = p.as_posix()
+                index.append(f"- [{m.get('item_id', '')}: {m.get('title', p.stem)}]({RAW}/{rel}) — tags: {', '.join(m.get('tags', []))}")
+                full += ["---", "", f"<!-- source: {rel} -->", "", (f"---\n{fm}\n---\n\n" if fm else "") + body, ""]
+                count += 1
+            index.append("")
     if papers:
         index += ["## Recommended Papers", ""]
         for p, m, fm, body in papers:
