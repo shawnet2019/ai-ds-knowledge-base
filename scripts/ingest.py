@@ -120,6 +120,9 @@ def fetch_extra_resource(client: httpx.Client, key: str, url: str, out_dir: Path
     resource_dir.mkdir(parents=True, exist_ok=True)
     item_dir = resource_dir / (re.sub(r"[^a-zA-Z0-9_-]+", "_", key).strip("_")[:64] or "resource")
     item_dir.mkdir(parents=True, exist_ok=True)
+    cached_files = [path for path in item_dir.iterdir() if path.is_file()]
+    if cached_files:
+        return "cached (" + ", ".join(path.name for path in cached_files) + ")"
 
     video_id = extract_youtube_id(url)
     if video_id:
