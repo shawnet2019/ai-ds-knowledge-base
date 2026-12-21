@@ -50,9 +50,9 @@ uv run python -m scripts.prep_synthesis --course cmu-11768
   2. Post a short batch summary comment (`add_issue_comment`) with the commit hash, tags, and total bundled doc count.
 
 ## 5. Remaining Paced Schedule & Source Notes
-- **Completed:** `L01–L21` (`L01–L14` from `slides.pdf` + `transcript.md`; `L15–L21` from `slides.pdf` only, refresh later when lecture recordings post) and `Toolformer (2302.04761)`.
+- **Completed:** `L01–L21` (`L01–L14` from `slides.pdf` + `transcript.md`; `L15–L21` from `slides.pdf` only, refresh later when lecture recordings post), `A1–A3` (`README.md` + `ASSIGNMENT.md`), and `Toolformer (2302.04761)`.
 - **Batch 6 (Complete):** `L19`, `L20`, `L21` *(done, `slides.pdf` only; refresh later when videos post)*.
+- **Batch 7 (Complete):** `A1`, `A2`, `A3` *(done, `README.md` + `ASSIGNMENT.md`)*.
 - **Carried Over:** `ReAct (2210.03629)` (`raw/papers/2210.03629_react_synergizing_reasoning_and_acting_in_lan/paper.pdf`) — fold into Batch 8 mini-batch 1 or run as a dedicated paper slot.
-- **Batch 7:** `A1`, `A2`, `A3` (`README.md` + `ASSIGNMENT.md`).
 - **Batch 8:** `ReAct (2210.03629)` + 5–7 recurring pillar papers (2–3 mini-batches of 3 via `scripts.ingest_paper`).
 - **Stage 2:** `playbooks/` synthesis + DuckDB FTS index.

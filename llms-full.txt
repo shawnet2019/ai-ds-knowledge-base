@@ -4944,6 +4944,485 @@ Together, **reliability measured at scale**, **evidence bundled with outputs**, 
 
 ---
 
+<!-- source: courses/cmu-11768/assignments/a1_assignment_1_harness.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "A1"
+title: "Assignment 1 · Harness"
+repo_url: "https://github.com/cmu-agents/assignment-1"
+tags: [agent-harness, react-loop, tool-calling, context-compaction, agent-skills, programmatic-tool-calling]
+---
+
+# A1: Assignment 1 · Harness
+
+> **Source Note:** Synthesized strictly from `README.md`, `ASSIGNMENT.md`, and item metadata for CMU 11-768 Assignment 1 (`https://github.com/cmu-agents/assignment-1`, authored by Weiwei Sun and Saujas Vaduguru with feedback from 11-768 course staff).
+
+## Objective & System Architecture
+
+Assignment 1 builds a domain-agnostic **ReAct agent harness** (`Agent` in `src/assignment/agent/base.py`) that lets an LLM observe and act in remote sandboxed environments via interleaved environment observations, chain-of-thought reasoning, and tool actions, and then instantiates that same base harness across two concrete domains:
+
+1. **`CodeAgent` (`src/assignment/agent/code_agent.py`)** — operates inside a cloud **Modal** terminal sandbox (`/testbed`) to reproduce, fix, verify, and submit patches for software engineering issues, first repairing a pinned buggy `chess_app` and then solving a longer-horizon vendored SWE-bench issue (`django__django-15368`) with model-driven context compaction.
+2. **`ChessAgent`** — reuses the exact shared ReAct and compaction loop from Parts 1–2 to play White against the repaired chess server's deterministic Black bot, progressing from direct move tool calls to stateless lookahead simulation, sandboxed Python programmatic tool calling, and skill-guided search.
+
+### End-to-End Component Flow
+
+```text
+                SWE-Bench issue (django__django-15368)
+                      |
+                      v
+buggy chess app -> CodeAgent -> fix.patch -> repaired chess server (Modal HTTPS)
+                      |                                  ^
+                      | (shared base Agent:              | (play_move, simulate_move,
+                      |  ReAct loop + compaction +       |  run_python -> sandbox_python.py,
+                      |  progressive-disclosure skills)  |  invoke_skill)
+                      +------------------------------> ChessAgent
+```
+
+### Runtime & Infrastructure Architecture
+- **Environment & Dependencies:** Managed via `uv` and `make setup` (which also verifies the pinned `chess_app` source commit); pre-flight checks run via `make doctor` without launching sandboxes or spending tokens.
+- **LLM Client:** OpenAI-compatible Chat Completions interface configured via `.env` (`OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL=deepseek/deepseek-v4-flash-0731`, `OPENAI_MAX_RETRIES=5`), with `Agent.query_language_model` handling tool registration, inference parameters, step counting, retries, and grading request logs (`api_prompt`, `api_responses`).
+- **Cloud Sandboxing:** All agent-generated shell commands and Python snippets execute inside remote **Modal** containers (`Environment.execute`, `CHESS_TIMEOUT=1800` for chess sessions), isolated from the local agent process; stale containers can be inspected/terminated with `modal container list` and `modal container stop <container ID>`.
+
+---
+
+## Core Implementation Requirements
+
+### Part 1: Base ReAct Harness, Coding Agent, Skills & Chess App Repair
+
+1. **Domain-Agnostic Prompt Construction (`TODO(1.1.a)` — `Agent.build_prompt`):**
+   - Maintain interaction state across turns and emit a Chat Completions message sequence (`system`, `user`, `assistant`, `tool`) usable by any subclass.
+   - Follow standard role ordering: one leading `system` message, a `user` task message before assistant turns, and every `assistant` message followed by linked `tool` observation messages (or a `user` message).
+   - Preserve prior reasoning, actions, and observations without modifying `Agent.query_language_model` or its grading logs.
+
+2. **Coding Agent Prompts (`TODO(1.1.b)` — `CodeAgent`):**
+   - Build `CodeAgent`'s system and task prompts for `Agent.build_prompt`.
+   - Embed the environment's host metadata verbatim in the system message:
+     ```text
+     <system_information>
+     {
+       "machine": <machine>,
+       "release": <release>,
+       "system": <system>,
+       "version": <version>
+     }
+     </system_information>
+     ```
+
+3. **Shared ReAct Loop (`TODO(1.2)` — `Agent.run`):**
+   - Orchestrate the full loop in the base `Agent` (never duplicated in subclasses): query the LLM for reasoning/actions, extract tool calls, execute them to append linked observations, detect completion by setting `Agent.finished`, handle text-only recovery and cleanup, and raise `StepLimitError` when `step_limit` is exceeded.
+
+4. **Coding Tool Dispatch (`TODO(1.3)` — `CodeAgent.execute_tool_calls`):**
+   - Expose `execute` and `send_message` (defined in `src/assignment/agent/tools.py`), routing `execute` through `Environment.execute` on the Modal sandbox while permitting model overrides of optional parameters.
+   - Return one `{"role": "tool", "tool_call_id": str, "content": str}` message per tool call (supporting multiple calls per assistant response).
+   - Match observations to tool calls within the same assistant action (provider IDs like `call_0` may repeat across turns and must not be assumed globally unique).
+   - Convert malformed JSON arguments and unknown tool names into recoverable `tool` observations rather than raising unhandled exceptions.
+
+5. **Progressive-Disclosure Agent Skills (`TODO(1.4)`):**
+   - Implement the minimal [Agent Skills protocol](https://agentskills.io/home) over `Agent.skills_path` (e.g., `tasks/code-skills/submit-task`, which teaches the agent to save its final diff to `patch.txt`).
+   - Validate `skills_path`, discover one `SKILL.md` per child directory, parse YAML frontmatter between `---` fences, and map each skill `name` to concise catalog `metadata` (for the system prompt) plus complete `content` (returned when the model calls `invoke_skill`).
+   - Raise a clear `ValueError` on duplicate skill names or missing/malformed frontmatter.
+   - Enforce strict gating: when `skills_path` is `None` (no skills loaded), the system prompt must not mention `patch.txt` or submission instructions.
+
+6. **Chess App Bug Repair (`make run-code-agent` / `make check-part1`):**
+   - Run `CodeAgent` (`deepseek/deepseek-v4-flash-0731`) on `tasks/chess-terminal-move/problem_statement.md` inside `/testbed` to emit `artifacts/fix.patch` and `artifacts/part1-trajectory.json`, without editing `chess_app/` directly.
+
+### Part 2: Model-Generated Context Compaction
+
+7. **Working-Memory Summarization (`TODO(2.1)` — `Agent.compact_context`):**
+   - Implement model-generated context compaction inside shared `Agent` (no provider-specific compaction endpoints).
+   - Prompt the model for concise factual working memory preserving: objective, constraints, files, commands, edits, concrete results, failed approaches, tests, blockers, and next action.
+   - Summarize only an older prefix of the history while keeping the original `system`/`user` task messages verbatim and preserving at least the latest complete assistant action together with all its linked `tool` observations.
+   - Ensure `build_prompt` reflects the compacted history with reduced active prompt length, while leaving `api_prompt` and `api_responses` untouched.
+
+8. **Threshold-Triggered Compaction Hook (`TODO(2.2)`):**
+   - Call `maybe_compact_context()` before each new action request in `Agent.run` (the helper estimates active tokens, checks the threshold, and logs compaction events).
+
+9. **SWE-bench Evaluation & Token-Usage Study (`django__django-15368`):**
+   - Run the vendored `django__django-15368` instance with `COMPACT_THRESHOLD=6000` (`artifacts/django__django-15368.patch`, `artifacts/django__django-15368-trajectory.json`) and a full-context baseline with `COMPACT_THRESHOLD=0`.
+   - Confirm the compacted run triggers at least one compaction, materially reduces active context, and passes `make check-swebench INSTANCE=django__django-15368`.
+   - Document token-usage trends and context tradeoffs across both runs in `artifacts/token-usage-analysis.md`.
+
+### Part 3: `ChessAgent`, Interface Ablation & Programmatic Tool Calling
+
+10. **Live Move Tool (`TODO(3.1.a)` & `TODO(3.1.b)` — `play_move` & `_play_move`):**
+    - Define the OpenAI function-tool schema `play_move` accepting exactly one required string parameter `move` in UCI notation (e.g., `e2e4`, `e7e8q`) with extra arguments rejected (`additionalProperties: false`).
+    - Implement `_play_move` in `src/assignment/agent/chess_tools.py` (isolated so the remote sandbox can import the same tool definitions) to `POST {"move": <uci>}` to `/api/move` and return serialized JSON.
+    - Catch malformed JSON, non-object arguments, missing/non-string fields, server-rejected moves/positions, and transport failures, returning `<chess_error>...</chess_error>`.
+    - Update `last_state`, format observations via `format_state` (which already includes board, Black's reply, and next legal moves), set `finished` from `game_over`, and execute **at most one move** when parallel `play_move` calls appear in a single turn (rejecting subsequent parallel calls recoverably because board state mutated).
+
+11. **Observation Interface A/B Experiment:**
+    - Run 4 preconfigured Make targets (`make run-obs-deepseek-no-legal`, `make run-obs-deepseek-legal`, `make run-obs-gpt-oss-no-legal`, `make run-obs-gpt-oss-legal`) comparing board-only vs. board-plus-legal-moves observations across two models.
+    - Record total `play_move` calls, illegal-move rejections, invalid-move rate, and whether `game_over: true` was reached in `artifacts/observation-experiment.md`.
+
+12. **Stateless Lookahead Simulation (`TODO(3.3.a)` & `TODO(3.3.b)` — `SIMULATE_MOVE_TOOL` & `_simulate_move`):**
+    - Define `simulate_move(fen, move=None)` calling `POST /api/simulate` via `ChessAgent.chess_client` without mutating live game state.
+    - A six-field FEN alone returns that position and its legal moves; a FEN plus UCI move returns the state after one ply for either side (`fen`, `squares`, `turn`, `legal_moves`, and terminal-result fields), with validation and transport errors wrapped in `<chess_error>...</chess_error>`.
+
+13. **Sandboxed Programmatic Tool Calling (`TODO(3.4)` — `RUN_PYTHON_TOOL` & `_run_python`):**
+    - Execute model-written Python strictly inside the Modal sandbox (never locally) by base64-encoding `code` and invoking via `env.execute`:
+      ```text
+      python /opt/assignment/sandbox_python.py <port> <base64-code>
+      ```
+    - Inside the sandbox, snippets call `simulate_move` and `play_move` as ordinary synchronous Python functions.
+    - Return the runner's single JSON object (`stdout`, `stderr`, `error`) verbatim; treat a snippet's Python exception as a normal runner result inside `error`, and convert a non-zero sandbox command exit code (via `exception_info` or `stderr`) or argument-parsing failures into `<chess_error>...</chess_error>`.
+    - After every snippet executes, **re-read the live board**, update `last_state` and `finished`, and append the formatted live state to the observation so the model does not replay an already-committed move.
+
+14. **Skill-Guided Programmatic Play (`TODO(3.5)` — `_invoke_skill` & `select-move`):**
+    - Implement `_invoke_skill(skills, arguments)` for `ChessAgent`, registering `INVOKE_SKILL_TOOL` only when `--skills-path` is provided (`tasks/chess-skills`, containing `select-move`), returning `<chess_error>...</chess_error>` on lookup/argument errors.
+    - Run `uv run assignment-play-chess --programmatic-tools --skills-path tasks/chess-skills --trajectory artifacts/part3-python-skill-trajectory.json` and produce a trajectory that combines `invoke_skill`, `run_python` calling `simulate_move` to search, and a single `play_move` to commit.
+
+---
+
+## Evaluation & Grading Criteria
+
+### Test Suites, Constraints & Verification
+- **Public vs. Private Tests:** `make test` runs fast, offline, non-billable unit tests covering prompt construction, truncation, step limits, malformed/unknown tools, and patch submission. Private tests additionally evaluate cleanup on failure, duplicate/malformed skills, parallel chess tool calls, transport errors, artifact consistency, patch replay in fresh testbeds, and real Modal integration.
+- **Replay-Based Grading:** The autograder replays submitted patches and JSON trajectories without making new LLM API calls. Each rubric row is graded independently so one failed stochastic run does not erase unrelated implementation credit.
+- **Hard Rules:** Never edit `tests/`, `tasks/`, or `chess_app/`; never modify provided logging/cleanup or duplicate the ReAct loop in subclasses; never hard-code task solutions; never expose or commit `.env`/API credentials; only use the intended tool set per agent configuration.
+
+### 100-Point Grading Rubric
+
+| Part | Criterion | Points | Verification Evidence |
+| :---: | :--- | :---: | :--- |
+| 1 | Prompt construction and valid action/observation history | 6 | Private unit tests |
+| 1 | ReAct lifecycle, text-only recovery, step limit, cleanup, trajectory | 6 | Private unit tests |
+| 1 | Coding-tool dispatch, recoverable errors, patch submission | 6 | Private unit tests |
+| 1 | Chess patch applies and passes private/regression tests | 8 | Patch replay in fresh testbed |
+| 1 | Skill discovery and `invoke_skill` behavior | 4 | Private tests |
+| 2 | Compaction trigger and model-generated summary | 6 | Private tests and trajectory |
+| 2 | Original instructions and complete recent tool step remain valid | 6 | Private tests and trajectory |
+| 2 | Auditable compaction materially reduces active context | 4 | Compaction events and usage |
+| 2 | Full context vs. compaction token usage analysis report | 4 | `artifacts/token-usage-analysis.md` |
+| 2 | SWE-bench patch passes `FAIL_TO_PASS` and `PASS_TO_PASS` | 8 | Patch replay (`check-swebench`) |
+| 3 | `play_move` schema and registration | 4 | Private tests |
+| 3 | `play_move` state updates and recoverable errors | 6 | Private tests |
+| 3 | Basic chess trajectory reaches a terminal state | 4 | Trajectory and `game-result.json` |
+| 3 | Four-run observation A/B experiment is complete | 4 | Four trajectories + four results |
+| 3 | Observation A/B experiment report | 4 | `artifacts/observation-experiment.md` |
+| 3 | `simulate_move` stateless behavior and errors | 6 | Private unit/integration tests |
+| 3 | `run_python` sandbox execution, state refresh, errors | 6 | Private tests with sandbox stand-in |
+| 3 | Skill trajectory combines skill, programmatic search, and live move | 6 | Trajectory replay |
+| — | Complete, parseable, rule-compliant submission | 2 | Archive validation (`src/`, `artifacts/`, `AI_USAGE.md`) |
+| | **Total** | **100** | |
+
+### Required Submission Deliverables
+A single ZIP containing modified files under `src/assignment/agent/` (plus `src/assignment/prompts.py` only if changed), `AI_USAGE.md`, and 17 artifacts:
+- **Part 1:** `artifacts/fix.patch`, `artifacts/part1-trajectory.json`
+- **Part 2:** `artifacts/django__django-15368.patch`, `artifacts/django__django-15368-trajectory.json`, `artifacts/token-usage-analysis.md`
+- **Part 3:** `artifacts/part3-trajectory.json`, `artifacts/game-result.json`, 8 observation A/B files (`part3-{no-legal-moves,legal-moves}-{deepseek,gpt-oss}{,-result}.json`), `artifacts/observation-experiment.md`, and `artifacts/part3-python-skill-trajectory.json`.
+
+---
+
+## Reusable Patterns for a Data Science Agent
+
+1. **Domain-Agnostic Base ReAct Loop with Clean Subclass Hooks:** Centralizing prompt assembly, step limits, compaction triggers, retries, and trajectory logging in a base `Agent` lets the same execution harness power SQL/Python coding agents, notebook debugging agents, and API-driven decision agents without duplicating control-flow bugs.
+2. **Recoverable Tool Error Envelopes (`<chess_error>` / Tool Observations):** Turning schema violations, malformed JSON, unknown tool names, domain rejections, and network timeouts into structured `tool` observations—rather than crashing the orchestrator—lets data science agents self-correct bad SQL queries, malformed plotting specs, or flaky warehouse calls mid-trajectory.
+3. **Scoped Tool-Call Correlation & State-Mutating Parallelism Guards:** Matching `tool_call_id` strictly within the current assistant turn (avoiding global-uniqueness assumptions on IDs like `call_0`) and capping state-mutating parallel tool calls to at most one execution per turn prevents silent corruption when an agent issues competing mutations (e.g., concurrent schema migrations or table overwrites).
+4. **Prefix-Only Working-Memory Compaction with Separate Audit Logs:** Compacting only older history prefixes into a structured checklist (objective, files, commands, edits, failed approaches, tests, blockers, next action) while pinning the original system/task prompt and the latest complete assistant-plus-tool turn keeps long-running EDA and modeling sessions within context budgets without breaking tool-call pairing or polluting raw evaluation logs (`api_prompt`/`api_responses`).
+5. **Progressive-Disclosure Skills (`SKILL.md` Frontmatter Catalog + `invoke_skill`):** Advertising only skill names and brief descriptions in the system prompt and loading full procedural instructions on demand keeps prompts lean when equipping a DS agent with dozens of workflows (e.g., feature validation, experiment tracking, report publishing), while strict validation catches duplicate/malformed skill definitions early.
+6. **Sandboxed Programmatic Tool Calling with Post-Execution State Reconciliation:** Passing base64-encoded Python into an isolated container (`sandbox_python.py`) where tools are exposed as synchronous functions enables tight multi-step search/analysis loops (e.g., hyperparameter sweeps or candidate query evaluation) in one LLM turn; separating snippet exceptions (`error` JSON field) from container crashes and re-reading live state afterward prevents stale-world hallucinations.
+7. **Actionable Observation Design (Affordances in Observations):** As tested in the legal-moves A/B experiment, surfacing valid action affordances alongside state observations (such as valid schema columns, available metric keys, or allowed pipeline transitions) directly reduces invalid-call rates compared to forcing the model to infer legality from raw state alone.
+
+---
+
+<!-- source: courses/cmu-11768/assignments/a2_assignment_2_eval.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "A2"
+title: "Assignment 2 · Eval"
+repo_url: "https://github.com/cmu-agents/assignment-2"
+tags: [agent-evaluation, vlm-judge, trajectory-validation, data-visualization, harbor-benchmarks, matthews-correlation-coefficient]
+---
+
+# A2: Assignment 2 · Eval
+
+> **Source Note:** Synthesized strictly from `README.md`, `ASSIGNMENT.md`, and item metadata for CMU 11-768 Assignment 2 (`https://github.com/cmu-agents/assignment-2`, authored by Andy Liu, Jiarui Liu, and Yueqi Song, with acknowledgements to 11-768 instructors, TAs, and Modal).
+
+## Objective & System Architecture
+
+Assignment 2 focuses on **evaluating data-visualization agents**—LLM agents given data files and a user specification to produce a chart (`figure.png`). Rather than building a new generator agent, the assignment builds two complementary evaluation artifacts:
+
+1. **A Generalized Trajectory & Output Validator (`validator/solution.py`)** — implements `validate(run)` to inspect a single agent run in isolation (task spec, input data, full agent trajectory, and final rendered `figure.png`, with no ground-truth label, reference figure, or sibling candidate runs) and emit structured, evidence-backed errors across four fixed failure families using a fixed VLM endpoint (**`Qwen/Qwen3-VL-30B-A3B-Instruct-FP8`** deployed on Modal).
+2. **Adversarial Out-of-Distribution Visualization Tasks & Harbor Benchmark Packages (`tasks/` + `harbor/tasks/`)** — five or more self-authored visualization tasks targeting two identified validator weakness classes, run across three fixed open-weights visualization agents, human-labeled to stress-test and iterate on the validator, and packaged into self-contained Dockerized **[Harbor](https://github.com/harbor-framework/harbor)** environments with deterministic verifiers and mutant solutions that explicitly probe the boundary between deterministic checks and VLM visual validation.
+
+### End-to-End Evaluation & Iteration Pipeline
+
+```text
+Seed runs (artifacts/<run_id>/) + seed_labels.json
+        |
+        v
+Baseline VLM Validator (validator/baseline.py, Qwen3-VL-30B-A3B-Instruct-FP8 on Modal)
+        |  [Part 1: Error analysis -> 2 recurring error types]
+        v
+Student Validator v1 (validator/solution.py) ---> Score on seed runs (MCC / macro-MCC)
+        |
+        v
+5+ Adversarial Tasks (tasks/<task_id>/, >=2 weakness classes)
+   |-- Executed by 3 fixed agents (Qwen2.5-Coder-3B, Ministral-3-14B, GLM-4.7-Flash) -> >=15 runs
+   |-- Human-labeled (labels.json) -> Stress-test Student Validator v1
+   +-- Packaged as Harbor tasks (harbor/tasks/<task_id>/ + oracle + 2 mutants) -> Deterministic verifier boundary
+        |
+        v
+Final Student Validator v2 (validator/solution.py) ---> Re-scored on seed + authored + private hidden runs
+```
+
+### Runtime & Infrastructure Constraints
+- **Fixed Validator Model:** **`Qwen/Qwen3-VL-30B-A3B-Instruct-FP8`** served via Modal (`scripts/deploy_validator_model.sh`, ~5–10 min GPU image load) behind an OpenAI-compatible `/v1` endpoint and Modal proxy token in `.env` (never committed). Replacing or calling any other model from `validator/solution.py` is prohibited, forcing model-agnostic validator engineering.
+- **Fixed Generation Agents (Part 3):** Deployed via `scripts/deploy_generation_models.sh` and `scripts/deploy_agent_runner.sh`:
+  - `Qwen/Qwen2.5-Coder-3B-Instruct`
+  - `mistralai/Ministral-3-14B-Instruct-2512`
+  - `zai-org/GLM-4.7-Flash`
+- **Agent Execution Budget & Environment:** Each agent run is capped at **20 steps**, **120 seconds per shell command**, and **15 minutes total walltime**, using only preinstalled libraries (`matplotlib`, `numpy`, `pandas`, `Pillow`, `scipy`, `seaborn`).
+- **Unique Run Indexing:** Each run directory (`artifacts/<run_id>/` or `runs/<task_id>__<agent>/`) contains `result.json`, optional `inputs/`, and `figure.png` (if produced). Multiple runs can share a `task_id`, so all logic must index by `run_id`.
+
+---
+
+## Core Implementation Requirements
+
+### Four-Family Error Taxonomy & Validator Contract (`validate(run)`)
+
+Every call to `validate(run)` (schema in `validator/prediction.py`) returns `[]` if acceptable, or a list of `{family, evidence}` objects grounded in the run across four fixed binary families:
+
+| Family | Definition & Ground-Truth Rules |
+| :--- | :--- |
+| **`execution_failure`** | Agent failed to produce a valid final figure. **Terminal in ground truth:** always appears alone and excludes that run from the other three families' TP/TN/FP/FN counts (though a validator *predicting* `execution_failure` does not exempt itself from the other three categories). |
+| **`wrong_data`** | Plotted data disagrees with the instruction: wrong values/aggregations/scaling/normalization/ranges/encodings; missing series, categories, panels, points, or dropped dimensions; wrong subset/column/filter or extra unrequested series; wrong ordering or panel-to-data assignment. |
+| **`wrong_chart`** | Data is right but requested chart design is violated: wrong chart type/projection (bar vs. line, grouped vs. stacked, vertical vs. horizontal, 2D vs. 3D, polar/contour/surface/twin-axis/inset errors); wrong subplot count/layout/size/DPI/shared axes; wrong or missing axis labels, exact title, limits, scale (linear vs. log), ticks/rotation, spines, or grid; missing/mismatched legend, colorbar, annotation, value label, formula, or shaded region; wrong/forbidden colormap, line style, marker, series color, fill, boxplot components, unclosed polygons, or offsets; **any required text falling entirely outside the saved image**. |
+| **`hard_to_read`** | Chart matches instructions but legibility fails: **partially clipped text** at image edges (contrast with wholly outside = `wrong_chart`); overlapping text or markers over labels; legends/annotations/boxes covering data or text (over empty space is allowed); low contrast ($\lesssim 2.5:1$) or invisible/zero-width/background-colored content; indistinguishable series or merged colormap values; squeezed/crushed layout or overlapping axes. |
+
+### Part 1: Baseline Seed Audit & Error Diagnosis
+1. **Run & Score Baseline:** Execute `validator/baseline.py` on `artifacts/` via `validator.runner` (`output/baseline_predictions.json`) and score against `seed_labels.json` via `workflow score`.
+2. **Understand Baseline Context Fallback:** `validator/baseline.py` first submits full evidence; if rejected for context length, it queries the server's tokenizer/context limit and retries once with truncated beginnings/ends of trajectory and input files budgeted to `CONTEXT_FRACTION` (50% for text + response, reserving 50% for image + formatting), keeping the task and figure intact and marking omissions—a single-retry heuristic that can drop key evidence and may be replaced freely in `validator/solution.py`.
+3. **Qualitative Diagnosis:** Report all four per-family MCCs and `macro_mcc`, identify **two recurring validator error types** each appearing in **at least two trajectories** (citing exact `run_id`s and observable evidence), and propose two targeted validator improvements.
+
+### Part 2: First Validator Iteration (`validator/solution.py`)
+4. **Implement Proposed Improvements:** Build the two improvements inside `validator/solution.py` while keeping the `validate(run)` signature, `validator/prediction.py` output schema, fixed Qwen3-VL model, and full evidence inputs (input data, final figure, agent trajectory).
+5. **Evaluate & Diagnose Residual Errors:** Run on `artifacts/` (`output/pre_iteration_seed_predictions.json`), compare per-family MCC and `macro_mcc` against baseline, assess whether the Part 1 error classes decreased, and analyze **at least one false positive and one false negative** with root-cause hypotheses.
+
+### Part 3: Out-of-Distribution Task Authoring, Labeling & Harbor Packaging
+6. **Author Adversarial Visualization Tasks (`tasks/<task_id>/`):**
+   - Inspect the Part 2 validator to identify **two weakness classes** (`task_class`) where generalization may fail.
+   - Author **at least 5 tasks** (at least 2 per `task_class`) with `task.json` containing exact fields `task_id`, `task_class`, `instructions`, and `inputs` (relative paths only, no `..`, using only the 6 preinstalled Python libraries; synthetic LLM-generated or reused data allowed).
+   - Validate via `uv run python -m workflow validate-tasks` and generate runs via `uv run python -m workflow generate` across all 3 fixed agents (**$\ge 15$ runs** in `runs/<task_id>__<agent>/`). Never hard-code public task IDs or labels.
+7. **Human Review & Adversarial Scoring:**
+   - Initialize `labels.json` via `workflow init-labels`, human-review every generated run with concrete `{family, evidence}` entries (`execution_failure` alone), validate via `workflow validate-labels`, run `validator.runner` on `runs/` (`output/pre_iteration_authored_predictions.json`), and score with `workflow score`.
+   - Separate agent weaknesses from validator weaknesses in the report.
+8. **Harbor Benchmark Packaging & Mutant Analysis (`harbor/tasks/<task_id>/`):**
+   - Study `harbor/example/` with `-a oracle` (reward `1.0`), `-a nop` (reward `0.0`), and at least one mutant in `harbor/example/mutants/` (noting that `illegible/` scores `1.0` despite unreadable chart sizing).
+   - Scaffold all authored tasks via `uv run python -m workflow package` without editing the seeded prompt afterward, extending only the Harbor task (`harbor/tasks/<task_id>/`) to require `plot.py` and `plotted_values.json` for deterministic verification.
+   - Implement `tests/test_state.py` and `solution/solve.sh` for each packaged task, run `harbor/preflight.py`, and verify every task achieves **reward `1.0`** under `uv run harbor run -p harbor/tasks/<task_id> -a oracle`.
+   - Author **two mutant solutions total** (`harbor/tasks/<task_id>/mutants/<name>/solve.sh`):
+     - **Caught Mutant (reward `0.0`):** Plausibly wrong solution rejected by deterministic checks (e.g., altered numbers caught against hand-derived literal expectations in `plotted_values.json`).
+     - **Escaping Mutant (reward `1.0`):** Genuinely defective output that passes deterministic checks (e.g., valid data/labels rendered unreadably tiny), empirically demonstrating the verification boundary that necessitates a VLM validator.
+
+### Part 4: Post-Adversarial Validator Iteration
+9. **Final Validator Refinement:** Incorporate at least one additional improvement informed by Part 3 findings into `validator/solution.py`, re-evaluate on both `artifacts/` (`output/final_seed_predictions.json`) and `runs/` (`output/authored_predictions.json`), report all updated per-family MCC and `macro_mcc` scores, analyze at least one false positive and one false negative with trajectory excerpts and hypotheses, and document any further improvements and their motivation.
+
+---
+
+## Evaluation & Grading Criteria
+
+### Scoring Metric: Per-Family MCC and Macro-MCC
+Each of the four error families is evaluated as an independent binary classification task over eligible runs using the Matthews Correlation Coefficient (MCC):
+
+$$
+\mathrm{MCC} = \frac{TP \cdot TN - FP \cdot FN}{\sqrt{(TP + FP)(TP + FN)(TN + FP)(TN + FN)}}
+$$
+
+- $\mathrm{MCC} \in [-1, 1]$ (`1` = perfect, `0` = no correlation / constant predictions when both classes exist, `< 0` = inverse correlation).
+- **`macro_mcc`** is the unweighted mean across all four families (denominator always `4`).
+- If a category lacks either positive or negative ground-truth examples (common on small self-authored splits), the scorer reports `0` by convention alongside an insufficient-support flag and class counts; the private grading set is guaranteed to contain both classes in every category.
+- MCC scores classification accuracy only; evidence grounding in validator outputs is assessed separately.
+
+### Automated Structural & Harbor Contract Checks (`workflow check-submission`)
+Before submission, `uv run python -m workflow check-submission` (with `--skip-harbor-runs` available during iteration) enforces:
+1. Required files present (`validator/solution.py`, `output/`, `tasks/`, `runs/`, `labels.json`, `harbor/tasks/`, `report.pdf`, `report.tex` from `report_template.tex`, and ungraded `AI_USAGE.md`).
+2. Task & run completeness: $\ge 5$ valid tasks across $\ge 2$ `task_class` values ($\ge 2$ tasks per class), exactly 1 run per fixed agent per task, and 1:1 coverage in `labels.json`.
+3. Harbor structural contract: exact 1:1 mapping of `harbor/tasks/<task_id>/` to authored tasks, full `harbor/template/` layout, no leftover template sentinels or TODO markers, verbatim task prompt preserved in `instruction.md` plus `plot.py` and `plotted_values.json` requirements, and exactly 2 mutants under `harbor/tasks/<task_id>/mutants/<name>/solve.sh`.
+4. Harbor execution contract (Docker): every packaged task scores **`1.0`** with `-a oracle`, one mutant scores **`0.0`**, and one mutant scores **`1.0`** (with failures pointing to `jobs/check-submission-<job>/<trial>/verifier/pytest.log`).
+
+### Grading Breakdown
+
+| Weight | Component |
+| :---: | :--- |
+| **40%** | Report and design rationale (Parts 1–4 error analysis, task design, mutant boundary analysis, reproducibility) |
+| **30%** | Validator `macro_mcc` on the private hidden evaluation set (includes unseen task/chart types) |
+| **20%** | Quiz / comprehension check |
+| **10%** | Code quality and reproducibility |
+
+---
+
+## Reusable Patterns for a Data Science Agent
+
+1. **Multi-Axis, Terminal-Aware Error Taxonomy:** Separating `execution_failure` (terminal) from `wrong_data`, `wrong_chart`, and `hard_to_read` gives data science evaluation pipelines actionable failure diagnostics instead of a single opaque pass/fail score—distinguishing broken data transformations from chart-spec drift and visual legibility defects.
+2. **Hybrid Deterministic + VLM Verification:** Packaging tasks with deterministic state checks (`plot.py` + `plotted_values.json` verified by pytest) catches exact numerical, filtering, and aggregation errors cheaply and reliably, while a VLM judge covers the visual-perception blind spot (overlapping text, clipped titles, tiny fonts, low contrast) exposed by escaping mutants like `illegible/`.
+3. **Imbalance-Resilient Evaluation with MCC & Support Flags:** Using per-category MCC and unweighted `macro_mcc`—with explicit insufficient-support warnings on small custom eval slices—prevents rare failure modes (e.g., `execution_failure` or subtle `hard_to_read` cases) from being masked by high raw accuracy.
+4. **Adversarial Stress-Testing via Weakness-Targeted Task Classes:** Systematically reading a validator's own logic to hypothesize blind spots, authoring OOD tasks per weakness class, running multiple weak-to-strong generator models, and human-auditing trajectories creates a disciplined red-teaming loop that guards against overfitting to seed benchmarks.
+5. **Evidence-Grounded, Single-Run Isolated Judging:** Requiring a validator to judge each run using only task + inputs + trajectory + artifact (no reference image or pairwise comparison) and to return concrete grounded `{family, evidence}` pairs mirrors production monitoring where no gold chart exists at runtime.
+6. **Tokenizer-Aware Context Budgeting for Multimodal Judges:** Explicitly budgeting prompt tokens against the serving model's live tokenizer/context window—preserving the task prompt and rendered image intact while strategically trimming or summarizing verbose trajectories/data files—prevents silent multimodal context overflows when evaluating long data-analysis runs.
+7. **Mutant Testing for Benchmark Verifiers:** Validating every new benchmark suite with an oracle (`1.0`), a no-op baseline (`0.0`), a caught semantic mutant (`0.0`), and a documented escaping mutant (`1.0`) ensures tests are neither trivially permissive nor blindly trusted beyond what deterministic assertions can actually verify.
+
+---
+
+<!-- source: courses/cmu-11768/assignments/a3_assignment_3_training.md -->
+
+---
+course_id: "cmu-11768"
+item_id: "A3"
+title: "Assignment 3 · Training"
+repo_url: "https://github.com/cmu-agents/assignment-3"
+tags: [reinforcement-learning, grpo, async-rl, importance-weighting, sequence-extension, tinker-api]
+---
+
+# A3: Assignment 3 · Training
+
+> **Source Note:** Synthesized strictly from `README.md`, `ASSIGNMENT.md`, and item metadata for CMU 11-768 Assignment 3 (`https://github.com/cmu-agents/assignment-3`, `scottyrl`, authored by Apurva Gandhi, Aditya Soni, and Demi Wang with feedback from 11-768 instructors and TAs).
+
+## Objective & System Architecture
+
+Assignment 3 builds **`scottyrl`**, a minimal, modular framework for training multi-turn LLM agents with reinforcement learning against any **Tinker-compatible** training backend. By targeting the Tinker API (`forward_backward`, `optim_step`, `sample`, etc.), `scottyrl` cleanly decouples high-level RL orchestration (agent harness, environments, trajectory stitching, advantage estimation, synchronous/asynchronous training loops) from distributed GPU execution and state—allowing students to self-host **SkyRL's** open-source Tinker service on **Modal** (`skyrl_tinker_modal/`, configured via `TINKER_BASE_URL`) while remaining compatible with hosted services (Thinking Machines' Tinker, Fireworks) or experimental self-hosted backends (Miles).
+
+All training runs fine-tune **`Qwen/Qwen3.5-4B`** with **LoRA (rank 32)** using the `xml_toolcall` agent (`XMLToolCallAgent`), which keeps prompts in token space and emits one `<tool>name(args)</tool>` call per turn.
+
+### End-to-End Pipeline Architecture
+
+```text
+Agent (XMLToolCallAgent, qwen3_5.jinja) <---> Async Env (Number Search / TextCraft-Synth)
+        |  [scottyrl/rollout.py -> Trajectory (token-space LLMCalls + binary reward)]
+        v
+Data Pipeline (scottyrl/advantages.py + scottyrl/datagen.py)
+        |  [group advantages + sequence extension stitching + loss masks -> TokenSequence]
+        v
+Trainers (scottyrl/train/common.py, sync.py, async_grpo.py)
+        |  [Sync on-policy loop OR Async producer-consumer asyncio.Queue + staleness filter]
+        v
+TinkerSession.submit_update (scottyrl/tinker_adapter.py) ---> SkyRL Tinker Server on Modal
+        |  [JSONL logs + trajectory transcripts + resumable checkpoints + W&B optional]
+        v
+Standalone vLLM Evaluation (serve_evaluation.py) & HF LoRA Export (<user>/scottyrl-a3-p5_textcraft_grpo)
+```
+
+### Environments & Compute Profile
+
+| Environment | Tools & Termination | Reward & Budget | Dataset Splits | CoT (`enable_thinking`) | Approx. Cost / Walltime |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **Number Search** | `guess(n)` $\to$ too low / too high / correct | Binary $\{0,1\}$; exact binary-search budget $\lceil \log_2(\text{high} - \text{low} + 2) \rceil$ (no slack) | 50,000 train / 1,000 val | `false` | ~\$10 / ~40 min (debugging & ablations) |
+| **TextCraft-Synth** (variant of Recursive Agent Optimization, arXiv:2605.06639) | `craft`, `get_info`, `view_inventory`, `finish` (exact DAG recipes from initial inventory) | Binary $\{0,1\}$; requires crafting all targets **and** calling `finish()` within step budget | 852 train / 213 medium val / 136 hard val | `true` (up to 512 tokens/turn) | ~\$100 / 6–8 h (single Part 5 hero run) |
+
+Both environments set `model.preserve_thinking_history: true` by default to keep prior thinking blocks in prompt history so multi-turn episodes usually satisfy sequence extension.
+
+---
+
+## Core Implementation Requirements
+
+Only **six files** contain `TODO(student)` stubs (signatures must remain unchanged because the autograder restores all other files to pristine copies and calls the stubs directly):
+
+### Part 1: Trajectory Data Pipeline (`scottyrl/advantages.py`, `scottyrl/datagen.py`)
+
+1. **Group Advantage Computation (`compute_group_advantages` in `scottyrl/advantages.py`):**
+   - Implement **REINFORCE** ($A = r$, unbiased but high-variance under sparse binary rewards) and **GRPO** (sampling $G$ rollouts per task and subtracting the group mean reward as a baseline):
+
+   $$
+   A_i = r_i - \frac{1}{G} \sum_{k=1}^{G} r_k
+   $$
+
+   - Following Dr.GRPO (arXiv:2503.20783), do **not** divide by group reward standard deviation and do **not** add a KL penalty to a reference policy.
+   - Detect **degenerate groups** where all $G$ rollouts share identical rewards (all $A_i = 0$) and skip them since they carry zero learning signal.
+
+2. **Token-Space Sequence Extension & Loss Masking (`extension_suffix`, `stitch_trajectory`, `trajectory_to_training_sequences` in `scottyrl/datagen.py`):**
+   - Convert each multi-turn `Trajectory` into `TokenSequence` objects carrying `mask`, sampling `logprobs`, and `advantages` for the episode policy gradient:
+
+   $$
+   \nabla_\theta J(\theta) = \mathbb{E}\left[ A \sum_{j : m_j = 1} \nabla_\theta \log \pi_\theta(t_{j+1} \mid t_{\le j}) \right]
+   $$
+
+   - **Sequence extension stitching:** Keep extending one contiguous token sequence while each subsequent LLM call's prompt is an exact prefix extension of the accumulated prompt plus completion; start a new `TokenSequence` whenever extension breaks (e.g., when `preserve_thinking_history: false` strips earlier `<think>` blocks, or when the model emits `<|endoftext|>` instead of `<|im_end|>`).
+   - **Next-token alignment & masking:** A sequence of $n$ tokens yields $n - 1$ prediction targets where index $j$ corresponds to predicting `tokens[j + 1]`. A completion of length $c$ following a context of length $L$ occupies target indices `L - 1 : L - 1 + c` (not `L : L + c`). Assign `mask = 1` strictly to policy-sampled completion tokens (never prompt or environment observation tokens), paired with their sampling logprobs and episode advantage.
+
+### Part 2: Synchronous REINFORCE & GRPO (`common.py`, `tinker_adapter.py`, `sync.py`)
+
+3. **Shared Group Rollout & Batch Assembly (`collect_group`, `groups_to_batch` in `scottyrl/train/common.py`):**
+   - `collect_group` runs all $G$ rollouts for one task concurrently; `groups_to_batch` computes group advantages and flattens non-degenerate groups into a training batch.
+
+4. **Tinker Update Submission (`TinkerSession.submit_update` in `scottyrl/tinker_adapter.py`):**
+   - Wire `TokenSequence` batches into Tinker's `forward_backward` / `optim_step` training primitives supporting the three framework losses over token importance ratios:
+
+   $$
+   \rho_j = \exp\left(\log \pi_\theta(t_{j+1} \mid t_{\le j}) - \log \pi_{\text{old}}(t_{j+1} \mid t_{\le j})\right)
+   $$
+
+   - `ppo` (GRPO runs): $-\sum_{j : m_j = 1} \min\left(\rho_j A_j, \operatorname{clip}(\rho_j, 1 - \epsilon, 1 + \epsilon) A_j\right)$
+   - `importance_sampling` (REINFORCE run): $-\sum_{j : m_j = 1} \rho_j A_j$
+   - `cross_entropy` (no-correction ablation): $-\sum_{j : m_j = 1} A_j \log \pi_\theta(t_{j+1} \mid t_{\le j})$
+
+5. **Synchronous Trainer (`SyncTrainer` in `scottyrl/train/sync.py`):**
+   - Implement `collect_batch`, `build_batch`, `update`, `evaluate_now`, and `train`, refreshing the sampling policy after every optimizer step so every batch remains strictly on-policy ($\rho \approx 1$).
+   - Run `p2a_number_search_reinforce.yaml` ($G=1$, REINFORCE) and `p2b_number_search_grpo.yaml` ($G=8$, GRPO)—each 50 steps, 8 tasks/step, evaluating every 10 steps on 50 validation tasks ($k=4$) against `serve_number_search_sync.py`.
+
+### Part 3: Asynchronous GRPO (`scottyrl/train/async_grpo.py`)
+
+6. **Producer-Consumer Asynchronous Trainer (`AsyncGRPOTrainer`):**
+   - Implement `generate_group`, `rollout_worker`, `collect_fresh_batch`, `update`, `evaluate_now`, and `train` against `serve_number_search_async.py` (separate training and sampling GPUs).
+   - **Atomic version capture:** Each worker captures a single `(policy, version)` pair before generating a group so policy updates mid-episode do not corrupt the group's version tag.
+   - **Bounded backpressure & learner-side staleness filtering:** Use `asyncio.Queue` backpressure (`await queue.put(...)` / `await queue.get(...)`, never polling `full()`/`empty()`); the learner checks staleness on consumption and drops groups older than `train.max_staleness` versions, logging `summary/train_steps`, `summary/groups_consumed`, and `summary/groups_dropped_stale`.
+   - **Non-blocking evaluation & clean cancellation:** Launch evaluations as background tasks on captured `(policy, version)` pairs overlapping with training; on completion or failure, cancel and await all workers and propagate the original exception cleanly without hanging.
+   - Run `p3_number_search_async.yaml` (8 groups of 8 rollouts/step, 50 steps, 8 rollout workers, `max_staleness: 2`) and compare wall-clock speedup and early/middle/late transcripts against `p2b`.
+
+### Part 4: Controlled Ablations on Number Search
+
+7. **Three Required Studies (exact shipped YAML configs):**
+   - **4.1 Group Size:** Run `p41_number_search_grpo_g2.yaml` ($G=2$, GRPO) on the Part 2 server and compare with `p2a` ($G=1$, REINFORCE; degenerate fraction reported as N/A since REINFORCE has no group baseline) and `p2b` ($G=8$, GRPO) via `eval/success_rate` and `train/frac_degenerate_groups`.
+   - **4.2 Synchronous vs. Asynchronous:** Compare `p2b` vs. `p3` on wall-clock step time, final `eval/success_rate`, importance-weight statistics, and `summary/groups_dropped_stale`.
+   - **4.3 Importance Weighting under Higher Staleness:** Run `p43_number_search_async_stale4_iw.yaml` (`ppo`) vs. `p43_number_search_async_stale4_noiw.yaml` (`cross_entropy`, ignoring $\rho_j$) at `max_staleness: 4` on the Part 3 async server.
+
+### Part 5: TextCraft-Synth Hero Run, Evaluation & Hugging Face Export
+
+8. **End-to-End TextCraft-Synth Training & Release:**
+   - Run `p5_textcraft_grpo.yaml` on `serve_textcraft.py` (50 steps, 16 groups of 8 rollouts/step, 32 rollout workers, `max_staleness: 4`, `enable_thinking: true`, eval every 10 steps).
+   - Download the final sampler adapter (`final_sampler_path` in `runs/p5_textcraft_grpo.checkpoints.json`) from Modal volume `scottyrl-textcraft-state`, deploy standalone vLLM via `serve_evaluation.py`, and evaluate both the fine-tuned adapter (`--model a3`) and base `Qwen/Qwen3.5-4B` with `--k 4` (`success_rate` and `pass@4`) on both medium (`data/textcraft_val.jsonl` via config) and hard (`data/textcraft_val_hard.jsonl`) validation splits.
+   - Export the final LoRA adapter to a public Hugging Face repo `<hf-username>/scottyrl-a3-p5_textcraft_grpo` using `scripts/export_checkpoint.py --run p5_textcraft_grpo` (which records `hf_model_id` in the checkpoints file for grading).
+
+---
+
+## Evaluation & Grading Criteria
+
+### Test Suites, Diagnostics & Packaging Contract
+- **Offline Unit & Contract Tests (`uv run pytest`):** 25 public tests (`test_envs.py`, `test_interfaces.py`, `test_contracts.py`, including `MockPolicy`, `ThinkStrippingPolicy`, and `test_async_*` concurrency tests) run entirely offline without a GPU; starter code passes 12/25 until student stubs are implemented. Hidden grading tests call the six student files directly after restoring all given files.
+- **Required Standard Diagnostic Plots (Parts 2, 3, 4.1–4.3, and 5):** Every experimental section in `report.pdf` must plot vs. training step:
+  - *Reward quality:* `train/success_rate`, `eval/success_rate`, and every logged `train/pass@*` and `eval/pass@*` (labeled with exact keys since train/eval $k$ differ).
+  - *Optimization:* `train/grad_norm`.
+  - *Policy drift:* `train/importance_weight_mean`, `train/importance_weight_max`, and `train/importance_weight_std` (with Part 3 also discussing min/max/std tails).
+  - *Data health:* `train/frac_degenerate_groups` and `train/entropy_proxy`.
+- **Timing & Sanity Diagnostics:** Given code logs `train/step_time_s`, `train/update_time_s`, `train/learner_wait_s`, `train/learner_wait_frac`, `train/rollout_time_s`, and `train/episode_time_mean_s`, and prints `[sanity]` warnings (`scottyrl/metrics.py`) on collapsed entropy, off-unit importance weights, gradient spikes, or near-total group degeneracy.
+- **Submission Gatekeeper (`uv run python scripts/package_submission.py`):** Validates all **7 required runs** in `configs/required_runs.yaml` (`p2a`, `p2b`, `p3`, `p41`, `p43_*_iw`, `p43_*_noiw`, `p5`) using exact unaltered `run_name`s, checks `hf_model_id` for Part 5, requires `report.pdf` and ungraded `AI_USAGE.md` at repo root, and writes `submission.zip` (six source files, configs, JSONL logs, trajectory transcripts, checkpoint files, manifest, report, and `AI_USAGE.md`).
+
+### 100-Point Grading Breakdown
+
+| Part | Scope | Points |
+| :---: | :--- | :---: |
+| **1** | Data pipeline (`advantages.py`, `datagen.py`) | 20 |
+| **2** | Synchronous REINFORCE & GRPO (`common.py`, `tinker_adapter.py`, `sync.py`, `p2a`/`p2b` runs & report) | 25 |
+| **3** | Asynchronous GRPO (`async_grpo.py`, `p3` run, speedup, tail weights, transcript behavior analysis) | 25 |
+| **4** | Controlled ablations on Number Search (4.1 group size, 4.2 sync vs. async, 4.3 IW under staleness 4) | 20 |
+| **5** | TextCraft-Synth hero run, medium/hard `success_rate` & `pass@4` table vs. base model, HF adapter export | 10 |
+| | **Total** | **100** |
+
+---
+
+## Reusable Patterns for a Data Science Agent
+
+1. **Token-Space Sequence Extension with Fallback Splitting:** Keeping multi-turn agent prompts in token space allows stitching an entire episode into one training sequence when prefixes match—cutting redundant prefix compute—while gracefully splitting into separate sequences whenever history rewriting (like stripping `<think>` blocks or unexpected EOS tokens) breaks prefix continuity.
+2. **Strict Next-Token Masking & On-Policy $\rho \approx 1$ Alignment Canary:** Masking loss strictly to policy-generated tokens at `L - 1 : L - 1 + c` (excluding tool/environment outputs) and checking that `train/importance_weight_mean` stays near `1.0` on synchronous runs provides an immediate automated canary for subtle token-alignment or logprob-indexing bugs before spending GPU budget.
+3. **Decoupled Backend Abstraction (Tinker API) + Local Offline Contract Suite:** Isolating distributed GPU updates behind a narrow service contract (`forward_backward`, `optim_step`, `sample`) enables testing the entire trajectory pipeline, advantage math, and async concurrency locally with `MockPolicy` and synthetic rollouts before touching billable cloud GPUs.
+4. **Bounded-Queue Async Producer-Consumer with Atomic Version Pinning:** Capturing `(policy, version)` atomically per rollout group, enforcing backpressure natively via `asyncio.Queue`, filtering stale groups on the learner side with `max_staleness`, and applying PPO importance-ratio clipping eliminates learner/worker idle bubbles without destabilizing policy updates.
+5. **Cheap-Environment Debugging Before Hero Runs + Short-Probe Gate:** Running a 10-step throwaway probe (`--set train.num_steps=10 --set train.run_name=probe_*`) and full ablations on a fast, cheap environment (Number Search, ~\$10) to verify transcripts, step-0 baselines, `[sanity]` warnings, and importance-weight tails before launching an expensive long-horizon CoT run (TextCraft-Synth, ~\$100) avoids burning budget on silent wiring errors.
+6. **Crash-Safe Atomic Resumability & Run-Name Protection:** Refusing to overwrite existing `run_name` outputs, checkpointing weights + optimizer state every `resume_save_every` steps, truncating post-checkpoint log/transcript tail entries upon `--set train.resume=true`, and suffixing snapshot names (`_r1`, `_r2`) guarantees duplicate-free logs and seamless recovery across multi-hour cloud jobs.
+7. **Always-On Telemetry Beyond Scalar Reward:** Pairing reward curves (`success_rate`, `pass@k`) with degenerate-group fraction, entropy proxy, gradient norm, full importance-weight distribution (mean/min/max/std), and learner wait-time breakdowns exposes silent RL failure modes (advantage collapse, heavy-tailed off-policy drift, sampling bottlenecks) long before final evaluation completes.
+
+---
+
 <!-- source: papers/2302.04761_toolformer_language_models_can_teach_themselv.md -->
 
 ---

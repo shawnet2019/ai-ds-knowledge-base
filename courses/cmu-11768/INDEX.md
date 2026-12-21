@@ -35,6 +35,9 @@
 
 | ID | Title | Tags |
 |---|---|---|
+| A1 | [Assignment 1 · Harness](assignments/a1_assignment_1_harness.md) | agent-harness, react-loop, tool-calling, context-compaction, agent-skills, programmatic-tool-calling |
+| A2 | [Assignment 2 · Eval](assignments/a2_assignment_2_eval.md) | agent-evaluation, vlm-judge, trajectory-validation, data-visualization, harbor-benchmarks, matthews-correlation-coefficient |
+| A3 | [Assignment 3 · Training](assignments/a3_assignment_3_training.md) | reinforcement-learning, grpo, async-rl, importance-weighting, sequence-extension, tinker-api |
 
 ## Recommended Papers
 

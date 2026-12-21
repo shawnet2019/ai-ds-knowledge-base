@@ -30,6 +30,9 @@
 - [L19: Search 1: Reranking and Critic Models](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/19_search_1_reranking_and_critic_models.md) — tags: test-time-compute, repeated-sampling, best-of-n, self-consistency, iterative-refinement, harness-optimization
 - [L20: Search 2: Tree Search](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/20_search_2_tree_search.md) — tags: tree-search, mcts, world-models, test-time-compute, task-decomposition, multi-agent-planning
 - [L21: How to Trust Your AI Agents](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/lectures/21_how_to_trust_your_ai_agents.md) — tags: agent-evaluation, reliability, calibrated-trust, benchmarks, verification, earned-autonomy
+- [A1: Assignment 1 · Harness](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/assignments/a1_assignment_1_harness.md) — tags: agent-harness, react-loop, tool-calling, context-compaction, agent-skills, programmatic-tool-calling
+- [A2: Assignment 2 · Eval](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/assignments/a2_assignment_2_eval.md) — tags: agent-evaluation, vlm-judge, trajectory-validation, data-visualization, harbor-benchmarks, matthews-correlation-coefficient
+- [A3: Assignment 3 · Training](https://raw.githubusercontent.com/shawnet2019/ai-ds-knowledge-base/main/courses/cmu-11768/assignments/a3_assignment_3_training.md) — tags: reinforcement-learning, grpo, async-rl, importance-weighting, sequence-extension, tinker-api
 
 ## Recommended Papers
 
