@@ -29,6 +29,7 @@
 | L18 | [Interaction 2: Human-Agent Interaction](lectures/18_interaction_2_human_agent_interaction.md) | Tue, Nov 10 | human-agent-interaction, mixed-initiative, user-mental-modeling, prediction-powered-inference, rubric-critic, code-comprehension |
 | L19 | [Search 1: Reranking and Critic Models](lectures/19_search_1_reranking_and_critic_models.md) | Thu, Nov 12 | test-time-compute, repeated-sampling, best-of-n, self-consistency, iterative-refinement, harness-optimization |
 | L20 | [Search 2: Tree Search](lectures/20_search_2_tree_search.md) | Tue, Nov 17 | tree-search, mcts, world-models, test-time-compute, task-decomposition, multi-agent-planning |
+| L21 | [How to Trust Your AI Agents](lectures/21_how_to_trust_your_ai_agents.md) | Thu, Nov 19 | agent-evaluation, reliability, calibrated-trust, benchmarks, verification, earned-autonomy |
 
 ## Assignments
 
