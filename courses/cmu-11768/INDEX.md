@@ -45,3 +45,4 @@
 |---|---|---|---|
 | [ReAct: Synergizing Reasoning and Acting in Language Models](../../papers/2210.03629_react_synergizing_reasoning_and_acting_in_lan.md) | 2022 | L02 | react, reasoning-and-acting, llm-agents, tool-use, chain-of-thought, interactive-decision-making |
 | [Toolformer: Language Models Can Teach Themselves to Use Tools](../../papers/2302.04761_toolformer_language_models_can_teach_themselv.md) | 2023 | L01, L02 | tool-use, self-supervised-learning, llm-agents, api-calling, in-context-learning, gpt-j |
+| [DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models](../../papers/2402.03300_deepseekmath_pushing_the_limits_of_mathematic.md) | 2024 | L09, L10, L11 | grpo, reinforcement-learning, mathematical-reasoning, math-pretraining, policy-optimization, process-supervision |

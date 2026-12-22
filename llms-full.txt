@@ -5633,3 +5633,151 @@ All downstream evaluations use prompted zero-shot setups without in-context exam
   * **Corpus distribution shift:** Finetuning on a narrow web subset (e.g., CCNet) can degrade non-English or domain-specific performance relative to the base checkpoint `[Section 4.2.4]`; match $C$ to the original pretraining distribution.
   * **Prefix vs. inline loss evaluation:** Always evaluate $L_i^+$ with $e(c_i, r_i)$ as a prefix before finetuning, because mid-sequence insertion artificially spikes perplexity `[Section 2, Footnote 3]`.
 * **Comparison to modern alternatives:** Unlike few-shot ReAct prompting or task-specific finetuning (e.g., TALM), Toolformer learns *when* to invoke tools autonomously in zero-shot settings across general text. However, modern agentic systems supersede Toolformer's single-call `→` interruption mechanism with structured JSON/code-action schemas, multi-turn ReAct/orchestration loops, and RL/SFT on full multi-step trajectories.
+
+---
+
+<!-- source: papers/2402.03300_deepseekmath_pushing_the_limits_of_mathematic.md -->
+
+---
+paper_id: "2402.03300"
+title: "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models"
+authors: ["Zhihong Shao", "Peiyi Wang", "Qihao Zhu", "Runxin Xu", "Junxiao Song", "Xiao Bi", "Haowei Zhang", "Mingchuan Zhang", "Y. K. Li", "Y. Wu", "Daya Guo"]
+year: 2024
+url: "https://arxiv.org/abs/2402.03300"
+recommended_by: ["cmu-11768:L09", "cmu-11768:L10", "cmu-11768:L11"]
+tags: [grpo, reinforcement-learning, mathematical-reasoning, math-pretraining, policy-optimization, process-supervision]
+---
+
+# DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models (2024)
+
+## Executive Summary
+Open-source language models have historically trailed proprietary frontier models like GPT-4 and Gemini-Ultra on complex, competition-level mathematical reasoning. DeepSeekMath 7B narrows this gap through two primary innovations: (1) an iterative fastText-based Common Crawl mining pipeline that builds the 120B-token multilingual **DeepSeekMath Corpus** for continual pre-training initialized from a code model (`DeepSeek-Coder-Base-v1.5 7B`), and (2) **Group Relative Policy Optimization (GRPO)**, a memory-efficient variant of PPO that drops the learned value/critic network by estimating baselines from group-normalized rewards of multiple sampled rollouts. Without external tools or voting, `DeepSeekMath-RL 7B` reaches **51.7%** Top1 accuracy on competition-level MATH (**60.9%** with 64-sample self-consistency) and **88.2%** on GSM8K, surpassing all 7B–70B open-source models and approaching GPT-4 (52.9%) and Gemini-Ultra (53.2%). Furthermore, the authors unify SFT, RFT, Online RFT, DPO, PPO, and GRPO under a single policy-gradient framework and show empirically that RL primarily sharpens the output distribution (`Maj@K`) rather than raising the underlying capability ceiling (`Pass@K`).
+
+## Core Method & Architecture
+
+### 1. Iterative Common Crawl Mining (DeepSeekMath Corpus)
+Rather than relying on small curated corpora or arXiv-heavy collections, DeepSeekMath constructs a 120B-token multilingual math corpus from 40B deduplicated (URL + near-deduplicated) Common Crawl HTML pages via a four-iteration classifier loop `[Section 2.1, Figure 2]`:
+
+1. **Seed & Classifier Training:** Start with OpenWebMath as the seed corpus; sample 500,000 positive pages and 500,000 random Common Crawl negative pages to train a fastText classifier (`dim=256`, `lr=0.1`, max word n-gram length `3`, min word count `3`, `3` epochs) `[Section 2.1]`.
+2. **Recall & Top-Token Thresholding:** Score and rank deduplicated Common Crawl pages; determine preservation volume via pre-training ablations across top 40B, 80B, 120B, and 160B tokens (retaining top 40B in iteration 1) `[Section 2.1]`.
+3. **Domain Discovery & Human URL-Path Annotation:** Partition Common Crawl into disjoint base-URL domains. Flag domains with over 10% recalled pages as math-related (e.g., `mathoverflow.net`), have human labelers annotate math-specific URL paths (e.g., `mathoverflow.net/questions`), and fold uncollected pages from those paths into the seed corpus to retrain fastText `[Section 2.1]`.
+4. **Convergence & Decontamination:** Stop after 4 iterations (iteration 4 overlapped ~98% with iteration 3), yielding **35.5M web pages (120B tokens)**—nearly $7\times$ Minerva's math web pages and $9\times$ OpenWebMath `[Section 1.1, Section 2.1]`. Decontaminate against English (GSM8K, MATH) and Chinese (CMATH, AGIEval) benchmarks by removing any page containing an exact 10-gram match (or exact match for 3–9 gram benchmark strings) `[Section 2.1]`.
+
+### 2. Continual Pre-Training & Mathematical SFT
+* **DeepSeekMath-Base 7B** `[Section 2.2.1, Section 2.3, Table 4]`: Initialized from `DeepSeek-Coder-Base-v1.5 7B` (checkpoint immediately prior to learning-rate decay) and continually trained for **500B tokens** at `4K` context length (batch size `10M` tokens, AdamW with $\beta_1 = 0.9$, $\beta_2 = 0.95$, weight decay `0.1`, peak LR `4.2e-4`, 2,000-step warmup, multi-step decay to 31.6% at 80% and 10.0% at 90%). The training mixture comprises **56%** DeepSeekMath Corpus, **4%** AlgebraicStack, **10%** arXiv, **20%** GitHub code, and **10%** English/Chinese Common Crawl natural language.
+* **DeepSeekMath-Instruct 7B** `[Section 3.1, Section 3.2]`: Fine-tuned on **776K** English and Chinese mathematical instruction examples covering Chain-of-Thought (CoT), Program-of-Thought (PoT), and tool-integrated reasoning formats (GSM8K, MATH, MathInstruct subset, Lila-OOD, and Chinese K-12 problems across 76 sub-topics). Examples are randomly concatenated to `4K` context and trained for `500` steps with batch size `256` and constant LR `5e-5`.
+
+### 3. Group Relative Policy Optimization (GRPO)
+Standard PPO `[Section 4.1.1, Equations 1–2, Figure 4]` requires training a separate value/critic model $V_\psi$ comparable in size to the policy model to compute GAE advantages $A_t$, and adds a per-token KL penalty directly into the reward:
+
+$$
+r_t = r_\varphi(q, o_{\le t}) - \beta \log \frac{\pi_\theta(o_t \mid q, o_{\lt t})}{\pi_{\text{ref}}(o_t \mid q, o_{\lt t})}
+$$
+
+Because LLM reward models typically score only the final token, training an accurate per-token critic imposes heavy memory and compute overhead while remaining noisy `[Section 4.1.1]`. **GRPO** removes the value model completely: for each question $q$, it samples a group of $G$ outputs $\{o_1, o_2, \dots, o_G\} \sim \pi_{\theta_{\text{old}}}(O \mid q)$ and uses the group's relative reward distribution as the baseline `[Section 4.1.1, Figure 4]`:
+
+$$
+\mathcal{J}_{\text{GRPO}}(\theta) = \mathbb{E}\left[q \sim P(Q), \{o_i\}_{i=1}^G \sim \pi_{\theta_{\text{old}}}(O \mid q)\right] \frac{1}{G} \sum_{i=1}^G \frac{1}{|o_i|} \sum_{t=1}^{|o_i|} \left\{ \min\left[ \frac{\pi_\theta(o_{i,t} \mid q, o_{i,\lt t})}{\pi_{\theta_{\text{old}}}(o_{i,t} \mid q, o_{i,\lt t})} \hat{A}_{i,t}, \, \operatorname{clip}\left( \frac{\pi_\theta(o_{i,t} \mid q, o_{i,\lt t})}{\pi_{\theta_{\text{old}}}(o_{i,t} \mid q, o_{i,\lt t})}, 1 - \varepsilon, 1 + \varepsilon \right) \hat{A}_{i,t} \right] - \beta \mathbb{D}_{KL}\left[\pi_\theta \| \pi_{\text{ref}}\right] \right\}
+$$
+
+Two design choices distinguish GRPO's regularization and credit assignment `[Section 4.1.1–4.1.3]`:
+* **Direct Unbiased KL Loss Penalty** `[Equation 4]`: Instead of folding KL into $r_t$ (which complicates advantage estimation), GRPO adds Schulman's (2020) guaranteed-positive unbiased KL estimator directly to the objective:
+
+$$
+\mathbb{D}_{KL}\left[\pi_\theta \| \pi_{\text{ref}}\right] = \frac{\pi_{\text{ref}}(o_{i,t} \mid q, o_{i,\lt t})}{\pi_\theta(o_{i,t} \mid q, o_{i,\lt t})} - \log \frac{\pi_{\text{ref}}(o_{i,t} \mid q, o_{i,\lt t})}{\pi_\theta(o_{i,t} \mid q, o_{i,\lt t})} - 1
+$$
+
+* **Outcome Supervision (`GRPO+OS`)** `[Section 4.1.2]`: A reward model scores each completed output, producing $\mathbf{r} = \{r_1, \dots, r_G\}$. Every token $t$ in output $o_i$ receives the same group-normalized advantage:
+
+$$
+\hat{A}_{i,t} = \tilde{r}_i = \frac{r_i - \operatorname{mean}(\mathbf{r})}{\operatorname{std}(\mathbf{r})}
+$$
+
+* **Process Supervision (`GRPO+PS`)** `[Section 4.1.3]`: A process reward model (PRM) scores the end token $\text{index}(j)$ of each reasoning step $j \in \{1, \dots, K_i\}$ across all $G$ outputs, yielding step rewards $\mathbf{R} = \{\{r_1^{\text{index}(1)}, \dots, r_1^{\text{index}(K_1)}\}, \dots, \{r_G^{\text{index}(1)}, \dots, r_G^{\text{index}(K_G)}\}\}$. Each step reward is normalized across $\mathbf{R}$ as $\tilde{r}_i^{\text{index}(j)} = \frac{r_i^{\text{index}(j)} - \operatorname{mean}(\mathbf{R})}{\operatorname{std}(\mathbf{R})}$, and each token's advantage sums normalized rewards of all subsequent steps:
+
+$$
+\hat{A}_{i,t} = \sum_{\text{index}(j) \ge t} \tilde{r}_i^{\text{index}(j)}
+$$
+
+* **Iterative GRPO & Training Recipe** `[Section 4.1.4, Algorithm 1, Section 4.2]`: To prevent policy drift from outgrowing a static reward model, iterative GRPO samples fresh rollouts from the current policy, continually updates $r_\varphi$ with a **10% historical replay** buffer, resets $\pi_{\text{ref}} \leftarrow \pi_\theta$, and continues policy updates. For `DeepSeekMath-RL 7B`, RL trains solely on ~144K English CoT GSM8K/MATH SFT questions (withholding Chinese and tool-use data to test OOD transfer), using an RM initialized from `DeepSeekMath-Base 7B` (`lr=2e-5`, constructed via Math-Shepherd-style rules), policy `lr=1e-6`, KL coefficient $\beta = 0.04$, group size $G = 64$, max length `1024`, batch size `1024`, and $\mu = 1$ policy update per exploration stage.
+
+### 4. Unified Policy-Gradient Paradigm
+Section 5.2.1 and Appendix A.1 show that SFT, RFT, Online RFT, DPO, PPO, and GRPO share a single unified gradient form `[Equation 5]`:
+
+$$
+\nabla_\theta \mathcal{J}_{\mathcal{A}}(\theta) = \mathbb{E}_{(q, o) \sim \mathcal{D}} \left[ \frac{1}{|o|} \sum_{t=1}^{|o|} GC_{\mathcal{A}}(q, o, t, \pi_{rf}) \, \nabla_\theta \log \pi_\theta(o_t \mid q, o_{\lt t}) \right]
+$$
+
+| Method | Data Source $\mathcal{D}$ (Sampling Mode) | Reward Function $\pi_{rf}$ | Gradient Coefficient $GC_{\mathcal{A}}$ `[Table 10, Appendix A.1]` |
+| :--- | :--- | :--- | :--- |
+| **SFT** | $(q, o) \sim P_{\text{sft}}(Q, O)$ (Offline) | Human curation | $1$ `[Eq. 7]` |
+| **RFT** | $q \sim P_{\text{sft}}, \, o \sim \pi_{\text{sft}}(O \mid q)$ (Offline) | Rule (correctness) | $\mathbb{I}(o) \in \{0, 1\}$ `[Eq. 10]` |
+| **Online RFT** | $q \sim P_{\text{sft}}, \, o \sim \pi_\theta(O \mid q)$ (Online) | Rule (correctness) | $\mathbb{I}(o) \in \{0, 1\}$ `[Eq. 10]` |
+| **DPO** | $q \sim P_{\text{sft}}, \, o^+, o^- \sim \pi_{\text{sft}}(O \mid q)$ (Offline) | Rule / Preference | $\sigma\!\left(\beta \log \frac{\pi_\theta(o^-_t \mid q, o^-_{\lt t})}{\pi_{\text{ref}}(o^-_t \mid q, o^-_{\lt t})} - \beta \log \frac{\pi_\theta(o^+_t \mid q, o^+_{\lt t})}{\pi_{\text{ref}}(o^+_t \mid q, o^+_{\lt t})}\right)$ (pos. on $o^+$, neg. on $o^-$) `[Eq. 13–14]` |
+| **PPO** | $q \sim P_{\text{sft}}, \, o \sim \pi_\theta(O \mid q)$ (Online) | Reward Model | $A_t$ via GAE & value model $V_\psi$ (at $\pi_{\theta_{\text{old}}}=\pi_\theta$) `[Eq. 18]` |
+| **GRPO** | $q \sim P_{\text{sft}}, \, \{o_i\}_{i=1}^G \sim \pi_\theta(O \mid q)$ (Online) | Reward Model | $\hat{A}_{i,t} + \beta \left( \frac{\pi_{\text{ref}}(o_{i,t} \mid o_{i,\lt t})}{\pi_\theta(o_{i,t} \mid o_{i,\lt t})} - 1 \right)$ (at $\pi_{\theta_{\text{old}}}=\pi_\theta$) `[Eq. 21]` |
+
+## Key Results, Ablations & Limitations
+
+### Pre-Training Corpus & Base Model Performance
+* **Corpus Comparison (`DeepSeek-LLM 1.3B`, 150B tokens)** `[Table 1, Figure 3]`: Training on the DeepSeekMath Corpus (120.2B tokens) outperforms Proof-Pile-2 (51.9B), OpenWebMath (13.6B), and MathPile (8.9B) across all 8 English and Chinese benchmarks—e.g., GSM8K **23.8%** vs. 14.3% / 11.5% / 2.7%, MATH **13.6%** vs. 11.2% / 8.9% / 3.3%, SAT **56.3%** vs. 43.8% / 31.3% / 12.5%, and CMATH **41.5%** vs. 19.9% / 16.8% / 1.2%. It already surpasses Proof-Pile-2 at 50B tokens (1 epoch of Proof-Pile-2), confirming both higher average token quality and slower plateauing `[Section 2.2.2, Figure 3]`.
+* **Base Model Benchmarks** `[Table 2, Table 3, Table 4]`:
+  * **Step-by-step CoT** `[Table 2]`: `DeepSeekMath-Base 7B` scores **64.2%** on GSM8K and **36.2%** on MATH, beating all open-source base models by over 10% absolute on MATH (including `Llemma 34B` at 54.0% / 25.3%) and surpassing closed-source `Minerva 540B` (58.8% / 33.6%) at $77\times$ smaller scale, alongside strong Chinese performance (CMATH **71.7%**, Gaokao-MathCloze **20.3%**, Gaokao-MathQA **35.3%**).
+  * **Tool use & formal theorem proving** `[Table 3]`: Achieves **66.9%** GSM8K+Python, **31.4%** MATH+Python, and **25.8% / 24.6%** on `miniF2F-valid / test` (Isabelle + Sledgehammer), outperforming `Llemma 34B` (64.6% / 26.3% / 21.0% / 21.3%).
+  * **General reasoning & code retention** `[Table 4]`: Improves over its precursor `DeepSeek-Coder-Base-v1.5 7B` on MMLU (**54.9%** vs. 49.1%) and BBH (**59.5%** vs. 55.2%) while largely preserving coding capability (HumanEval **40.9%** vs. 43.2%, MBPP **52.6%** vs. 60.4%).
+
+### Instruction-Tuned & GRPO RL Benchmarks
+Selected Top1 results (except Gemini Ultra GSM8K, which is Maj@32) across English and Chinese benchmarks `[Table 5, Abstract]`:
+
+| Model | Mode | GSM8K | MATH | MGSM-zh | CMATH |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| Gemini Ultra *(closed)* | CoT | 94.4% *(Maj@32)* | 53.2% | - | - |
+| GPT-4 *(closed)* | CoT | 92.0% | 52.9% | - | 86.0% |
+| GLM-4 *(closed)* | CoT | 87.6% | 47.9% | - | - |
+| InternLM2-Math 20B | CoT | 82.6% | 37.7% | - | - |
+| DeepSeek-LLM-Chat 67B | CoT | 84.1% | 32.6% | 74.0% | 80.3% |
+| **DeepSeekMath-Instruct 7B** | CoT | 82.9% | 46.8% | 73.2% | 84.6% |
+| **DeepSeekMath-RL 7B** | CoT | **88.2%** | **51.7%** *(60.9% Maj@64)* | **79.6%** | **88.8%** |
+| GPT-4 Code Interpreter *(closed)* | Tool-Integrated | 97.0% | 69.7% | - | - |
+| DeepSeek-LLM-Chat 67B | Tool-Integrated | 86.7% | 51.1% | 76.4% | 85.4% |
+| ToRA 34B | Tool-Integrated | 80.7% | 50.8% | 41.2% | 53.4% |
+| **DeepSeekMath-Instruct 7B** | Tool-Integrated | 83.7% | 57.4% | 72.0% | 84.3% |
+| **DeepSeekMath-RL 7B** | Tool-Integrated | **86.7%** | **58.8%** | **78.4%** | **87.6%** |
+
+Despite training RL solely on English CoT prompts from GSM8K and MATH, `DeepSeekMath-RL 7B` improves over `DeepSeekMath-Instruct 7B` on every in-domain (+5.3 GSM8K, +4.9 MATH) and out-of-domain benchmark (+6.4 MGSM-zh, +4.2 CMATH, and +1.4 to +6.4 across all four tool-integrated benchmarks) `[Section 4.2, Table 5]`.
+
+### Key Ablations & Diagnostic Findings
+* **Code Pre-Training Improves Math Reasoning (With a Catastrophic-Forgetting Trade-Off)** `[Section 5.1.1, Table 6, Table 7]`: On `DeepSeek-LLM 1.3B`, two-stage `Code (400B) -> Math (150B)` outperforms `General (400B) -> Math (150B)` on CoT (GSM8K **21.9%** vs. 19.1%, MATH **15.3%** vs. 14.4%), program-aided math (GSM8K+Python **17.4%** vs. 14.3%, MATH+Python **9.4%** vs. 6.7%), MMLU (**36.2%** vs. 33.1%), and BBH (**35.3%** vs. 32.7%). However, pure Stage-2 math training degrades coding (HumanEval **25.0% $\to$ 12.2%**, MBPP **40.0% $\to$ 17.0%**). One-stage mixed `Code+Math` eliminates forgetting (HumanEval **29.3%**, MBPP **39.4%**) and maximizes tool-aided math (GSM8K+Python **19.7%**, MATH+Python **13.5%**), though it slightly reduces tool-free CoT at 1.3B scale (conjectured capacity limit).
+* **ArXiv-Only Pre-Training Shows No Benefit** `[Section 5.1.2, Table 8, Table 9]`: Continual training on `MathPile` (>85% arXiv) or `ArXiv-RedPajama` (28B tokens) yields no notable gain—and frequently degrades performance—for both `DeepSeek-LLM 1.3B` (150B tokens) and `DeepSeek-Coder-Base-v1.5 7B` (40B tokens) across GSM8K, MATH, MMLU-STEM, CMATH, and `miniF2F-test` (dropping from **21.7%** to **16.4%** on MathPile and **11.9%** on ArXiv-RedPajama).
+* **What Drives RL Gains (Unified Paradigm Ablations)** `[Section 5.2.1, Figure 5, Figure 6]`:
+  * *Online vs. Offline Sampling:* `Online RFT` significantly outperforms offline `RFT` on `DeepSeekMath-Instruct 1.3B`, matching early on and pulling decisively ahead in later steps as the live policy diverges from the frozen SFT model `[Figure 5]`.
+  * *Differential Positive/Negative Gradients:* `GRPO+OS` outperforms `Online RFT` because GRPO penalizes below-average rollouts and weights updates by reward magnitude, whereas RFT applies uniform positive weight to correct traces and zero gradient to incorrect ones `[Section 5.2.1, Figure 5]`.
+  * *Process vs. Outcome Supervision:* `GRPO+PS` outperforms `GRPO+OS`, showing that step-level gradient coefficients improve credit assignment `[Figure 5]`.
+  * *Iterative RL:* Two outer rounds of iterative GRPO on 7B (refreshing the RM with 10% replay) yield further GSM8K and MATH gains, with the sharpest jump in Iteration-1 `[Figure 6]`.
+* **Why RL Works (`Maj@K` vs. `Pass@K`)** `[Section 5.2.2, Figure 7]`: Across $K \in \{1, 4, 8, 16, 32, 64\}$ at temperature `0.7`, `DeepSeekMath-RL 7B` substantially lifts **Maj@K** over `DeepSeekMath-Instruct 7B` on both GSM8K and MATH, yet **does not improve Pass@K** (on GSM8K, Instruct even edges out RL at large $K$; on MATH, curves virtually coincide). Under in-distribution SFT prompts and nucleus sampling, RL acts primarily by re-weighting and sharpening the output distribution to surface correct trajectories already reachable by the SFT model.
+
+### Limitations
+1. **Geometry & Theorem-Proof Weakness:** In dry runs, DeepSeekMath struggled with geometry problems involving triangles and ellipses and lagged closed models on theorem proofs, pointing to pre-training and SFT data selection bias `[Section 6]`.
+2. **Limited Few-Shot Scaling at 7B:** Unlike GPT-4, which improves with few-shot demonstrations, `DeepSeekMath 7B` shows similar zero-shot and few-shot accuracy due to model scale `[Section 6]`.
+3. **No `Pass@K` Expansion Under In-Distribution RL:** Using only SFT questions and standard nucleus sampling improves consensus (`Maj@K`) without expanding the upper-bound problem-solving frontier (`Pass@K`) `[Section 5.2.2, Section 5.2.3, Figure 7]`.
+4. **Reward Signal Noise & OOD Generalization:** All gradient-coefficient methods implicitly trust $\pi_{rf}$, yet neural reward models fail to generalize reliably out-of-distribution and even carefully human-annotated PRM datasets like PRM800K contain ~20% labeling errors `[Section 5.2.3, Footnote 7]`.
+5. **Caveats on ArXiv Negative Result:** The authors explicitly note they did not test arXiv tokens on theorem informalization, in mixed-corpus combinations, or at larger model scales `[Section 5.1.2]`.
+
+## Data Science & Engineering Takeaways
+* **When to adopt this approach:**
+  * Use **GRPO** over PPO as the default online RL algorithm for reasoning, math, coding, or agentic post-training whenever GPU memory is constrained (eliminating the critic cuts actor-critic model memory roughly in half) and rewards are sparse or comparative across rollouts on the same prompt.
+  * Use the **iterative fastText + domain-discovery web mining pipeline** when building domain-specific pre-training corpora from Common Crawl; high-quality web filtering scales far better than scraping academic PDFs/arXiv alone.
+  * Initialize reasoning models from **code-pretrained checkpoints** and retain a code replay fraction (e.g., 20% GitHub code in DeepSeekMath-Base) to get math-reasoning transfer without catastrophic coding forgetting.
+* **When NOT to use it:**
+  * Do not rely on **standard GRPO over SFT prompts** if your bottleneck is a low `Pass@K` ceiling—if the base/SFT model almost never samples a correct trajectory, group-relative RL will only sharpen existing modes; invest in pre-training data, SFT coverage, out-of-distribution prompts, or search-guided exploration first `[Section 5.2.2, Section 5.2.3]`.
+  * Avoid **large-group GRPO ($G=64$)** if inference rollout throughput is severely bottlenecked without paged/speculative serving, since GRPO trades critic memory for $G\times$ per-prompt generation compute `[Section 4.2, Section 5.2.3]`.
+  * Avoid **static single-round neural RMs** for long RL runs—reward hacking and policy drift quickly outpace a frozen RM unless you refresh it iteratively with replay or replace it with deterministic verifiers `[Section 4.1.4, Section 5.2.3]`.
+* **Implementation gotchas:**
+  * **Put KL in the loss, not the reward:** Placing Schulman's unbiased positive KL estimator `[Equation 4]` directly in the loss avoids distorting group advantage normalization and keeps the KL term non-negative `[Section 4.1.1]`.
+  * **Refresh the RM with historical replay (10%):** When running iterative GRPO, include ~10% historical RM data during continual RM updates to prevent forgetting earlier failure modes `[Section 4.1.4]`.
+  * **Track both `Pass@K` and `Maj@K` during RL:** Monitoring only Top1 accuracy masks whether RL is genuinely unlocking new capabilities or simply collapsing diversity onto high-probability SFT modes `[Section 5.2.2, Figure 7]`.
+  * **Always run strict n-gram decontamination:** When mining Common Crawl with classifiers seeded from math benchmarks/web math, enforce exact 10-gram (and 3–9 gram short-string) filtering against evaluation suites `[Section 2.1]`.
+* **Comparison to modern alternatives:**
+  * **vs. PPO:** GRPO removes the learned critic and GAE tuning, slashing memory and implementation complexity while matching or exceeding PPO on sparse-reward reasoning tasks; PPO remains preferable in dense-reward, continuous-control, or single-rollout environments where sampling $G$ trajectories per prompt is infeasible.
+  * **vs. Offline RFT / DPO:** Online sampling (`Online RFT`, `GRPO`) consistently beats offline baselines once the policy diverges from SFT `[Figure 5]`, and GRPO's negative-gradient penalization outperforms positive-only filtering (`Online RFT`).
+  * **vs. Modern RLVR / Post-DeepSeekMath GRPO variants:** DeepSeekMath paired GRPO with learned outcome/process reward models (`GRPO+OS` / `GRPO+PS`); subsequent reasoning systems (e.g., DeepSeek-R1 and modern RLVR pipelines) adopt GRPO with deterministic rule-based verifiers (unit tests, symbolic math checkers) to sidestep the ~20% PRM noise and neural RM reward-hacking bottlenecks highlighted in `[Section 5.2.3]`, and refine GRPO's per-sequence length and standard-deviation normalization to avoid length/difficulty biases.
