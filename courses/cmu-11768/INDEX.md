@@ -43,4 +43,5 @@
 
 | Paper | Year | Referenced In | Tags |
 |---|---|---|---|
+| [ReAct: Synergizing Reasoning and Acting in Language Models](../../papers/2210.03629_react_synergizing_reasoning_and_acting_in_lan.md) | 2022 | L02 | react, reasoning-and-acting, llm-agents, tool-use, chain-of-thought, interactive-decision-making |
 | [Toolformer: Language Models Can Teach Themselves to Use Tools](../../papers/2302.04761_toolformer_language_models_can_teach_themselv.md) | 2023 | L01, L02 | tool-use, self-supervised-learning, llm-agents, api-calling, in-context-learning, gpt-j |

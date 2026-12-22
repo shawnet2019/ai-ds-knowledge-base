@@ -5423,6 +5423,113 @@ Only **six files** contain `TODO(student)` stubs (signatures must remain unchang
 
 ---
 
+<!-- source: papers/2210.03629_react_synergizing_reasoning_and_acting_in_lan.md -->
+
+---
+paper_id: "2210.03629"
+title: "ReAct: Synergizing Reasoning and Acting in Language Models"
+authors: ["Shunyu Yao", "Jeffrey Zhao", "Dian Yu", "Nan Du", "Izhak Shafran", "Karthik Narasimhan", "Yuan Cao"]
+year: 2022
+url: "https://arxiv.org/abs/2210.03629"
+recommended_by: ["cmu-11768:L02"]
+tags: [react, reasoning-and-acting, llm-agents, tool-use, chain-of-thought, interactive-decision-making]
+---
+
+# ReAct: Synergizing Reasoning and Acting in Language Models (2022)
+
+## Executive Summary
+Prior work with large language models (LLMs) treated verbal reasoning (such as Chain-of-Thought prompting, which is ungrounded and prone to factual hallucination) and environment acting (which lacks high-level planning and working memory) as separate capabilities. ReAct (ICLR 2023) unifies both by augmenting an agent's action space with free-form natural language thoughts, prompting LLMs to interleave reasoning traces with task-specific actions and external environment observations. On knowledge-intensive benchmarks (HotpotQA and FEVER), ReAct eliminates hallucination as a failure mode via a simple Wikipedia API and pairs with CoT-SC to achieve the best prompting results, while bootstrapped finetuning of PaLM-62B ReAct outperforms all PaLM-540B prompting baselines. On long-horizon interactive decision-making benchmarks (ALFWorld and WebShop), one- to two-shot ReAct prompting outperforms imitation and reinforcement learning baselines trained on $10^3$–$10^5$ trajectories by +34% and +10% absolute success rate respectively.
+
+## Core Method & Architecture
+
+### 1. Augmented Language-Action Space
+In standard sequential decision making, an agent at time step $t$ observes $o_t \in \mathcal{O}$ and selects an action $a_t \in \mathcal{A}$ via a policy $\pi(a_t \mid c_t)$ conditioned on the trajectory context $c_t = (o_1, a_1, \dots, o_{t-1}, a_{t-1}, o_t)$ `[Section 2]`. When the mapping $c_t \mapsto a_t$ requires complex multi-step inference or tracking implicit state, direct action prediction breaks down.
+
+ReAct augments the agent's action space with the space of natural language $\mathcal{L}$ `[Section 2]`:
+
+$$
+\hat{\mathcal{A}} = \mathcal{A} \cup \mathcal{L}
+$$
+
+An action $\hat{a}_t \in \mathcal{L}$—termed a **thought** or **reasoning trace**—does not modify the external environment and triggers no real environment feedback (implemented as a no-op returning `"OK."` in decision-making interfaces) `[Section 2, Appendix C.3, Appendix C.4]`. Instead, $\hat{a}_t$ composes useful intermediate information over $c_t$ and updates the agent's working context `[Section 2]`:
+
+$$
+c_{t+1} = (c_t, \hat{a}_t)
+$$
+
+This establishes a bidirectional synergy `[Section 1, Section 2]`:
+* **Reason to act:** Thoughts decompose high-level goals, maintain working memory, inject commonsense priors (e.g., likely household item locations), track subgoal completion and transitions, and handle exceptions or search reformulations.
+* **Act to reason:** External actions query knowledge bases or environments and inject grounded observations $o_t$ back into $c_t$ to verify facts and update beliefs.
+
+### 2. Dense vs. Sparse Thought Scheduling
+Main experiments prompt a frozen **PaLM-540B** model with a handful of human-authored trajectories (with **GPT-3 `text-davinci-002`** verified in `[Appendix A.1]`):
+* **Dense alternating thoughts (knowledge-intensive reasoning):** For multi-hop QA and fact verification (HotpotQA: 6-shot; FEVER: 3-shot), the prompt enforces alternating `Thought` $\to$ `Action` $\to$ `Observation` cycles `[Section 2, Section 3.2, Appendix C.1, Appendix C.2]`.
+* **Sparse asynchronous thoughts (interactive decision making):** For long-horizon environments (ALFWorld: 2-shot; WebShop: 1-shot), trajectories can exceed 50 actions; thoughts (`think[...]`) are placed sparsely at key decision points (initial plan, subgoal transitions, product/option checks), letting the LLM decide asynchronously when to think versus act `[Section 2, Section 4, Appendix C.3, Appendix C.4]`.
+
+### 3. Domain Action Spaces & Hybrid Inference
+* **Wikipedia Web API (HotpotQA & FEVER)** `[Section 3.1]`: Designed deliberately as a minimal browser-like interface rather than a neural retriever, exposing three actions:
+  1. `search[entity]`: returns the first 5 sentences of the exact Wikipedia page, or top-5 similar entity suggestions.
+  2. `lookup[string]`: returns the next sentence on the current page containing `string` (simulating `Ctrl+F`).
+  3. `finish[answer]`: terminates the episode with the predicted answer or verdict (`SUPPORTS`, `REFUTES`, `NOT ENOUGH INFO`).
+* **Combining Internal & External Knowledge (`ReAct` + `CoT-SC`)** `[Section 3.2]`: Because CoT-SC (21 samples at temperature 0.7 with majority voting) excels at flexible reasoning over parametric knowledge while ReAct excels at grounded factuality, the authors introduce two switching heuristics:
+  * **$\text{ReAct} \to \text{CoT-SC}$:** Run ReAct first; if it fails to emit `finish[...]` within a step budget ($7$ steps on HotpotQA, $5$ steps on FEVER—correct trajectories reaching the cap represent only 0.84% and 1.33% respectively `[Footnote 3]`), back off to CoT-SC.
+  * **$\text{CoT-SC} \to \text{ReAct}$:** Run $n$ CoT-SC samples first; if the majority answer occurs fewer than $n/2$ times (low internal consensus), back off to ReAct.
+* **Bootstrapped Finetuning** `[Section 3.2, Appendix B.1]`: Following STaR-style bootstrapping, 3,000 trajectories with correct final answers generated by PaLM-540B ReAct (and equivalently for baselines) are used to finetune **PaLM-8B** and **PaLM-62B** to decode full `(thought, action, observation)` trajectories conditioned on the input (batch size 64; 4,000 steps for ReAct/Act vs. 2,000 steps on 8B and 1,000 steps on 62B for Standard/CoT, which degrade rapidly with further steps).
+
+## Key Results, Ablations & Limitations
+
+### Knowledge-Intensive Reasoning (HotpotQA & FEVER)
+Evaluated in a question-only / claim-only setup with PaLM-540B `[Table 1]`:
+
+| Prompting Method | HotpotQA (EM) | FEVER (Acc) |
+| :--- | :---: | :---: |
+| Standard | 28.7 | 57.1 |
+| CoT | 29.4 | 56.3 |
+| CoT-SC (21 samples) | 33.4 | 60.4 |
+| Act | 25.7 | 58.9 |
+| ReAct | 27.4 | 60.9 |
+| $\text{CoT-SC} \to \text{ReAct}$ | 34.2 | **64.6** |
+| $\text{ReAct} \to \text{CoT-SC}$ | **35.1** | 62.0 |
+| *Supervised SoTA (reference)* | *67.5* | *89.5* |
+
+* **ReAct vs. Act and CoT** `[Section 3.3, Table 1]`: ReAct consistently beats `Act` on both HotpotQA (+1.7 EM) and FEVER (+2.0 Acc), confirming that explicit thoughts improve search targeting and answer synthesis. Standalone ReAct beats CoT on FEVER (+4.6 Acc), where subtle factual discrepancies require retrieval, while slightly trailing CoT on HotpotQA (-2.0 EM).
+* **Hybrid Sample Efficiency** `[Section 3.3, Figure 2]`: Both $\text{ReAct} \to \text{CoT-SC}$ and $\text{CoT-SC} \to \text{ReAct}$ outperform standalone CoT-SC across all trial counts, matching 21-sample CoT-SC accuracy with just **3–5 CoT-SC samples**.
+* **Human Error & Faithfulness Audit (200 HotpotQA trajectories: 50 correct, 50 incorrect per method)** `[Section 3.3, Table 2]`:
+  * *Success quality:* **94%** of ReAct successes have correct reasoning and facts (6% false positives), compared to **86%** for CoT (14% false positives with hallucinated traces/facts).
+  * *Failure breakdown:* **Hallucination** accounts for **56%** of CoT failures versus **0%** for ReAct. Conversely, ReAct suffers more **reasoning errors** (**47%** vs. 16% for CoT)—often getting stuck in repetitive Thought/Action loops under greedy decoding `[Footnote 4]`—and **non-informative search results** (**23%**) that derail subsequent reasoning. Both share ~28–29% **label ambiguity** (29% ReAct, 28% CoT), and ReAct even retrieves up-to-date facts when HotpotQA gold labels are outdated `[Appendix A.2, Figure 4]`.
+* **Scaling & Finetuning Crossover** `[Section 3.3, Figure 3]`: Under few-shot *prompting*, ReAct performs worst at 8B and 62B because smaller models struggle to learn joint reasoning and acting in-context. Under *finetuning* (3,000 bootstrapped trajectories), ReAct flips to become the top method: finetuned **PaLM-8B ReAct** beats all **PaLM-62B** prompting methods, and finetuned **PaLM-62B ReAct** beats all **PaLM-540B** prompting methods. Finetuning Standard or CoT stagnates because it forces memorization of static (and potentially hallucinated) facts rather than generalizable tool-mediated retrieval.
+
+### Interactive Decision Making (ALFWorld & WebShop)
+* **ALFWorld (134 unseen games, 6 task types, 6 two-shot prompt permutations)** `[Section 4, Table 3]`:
+  * **ReAct (best of 6)** achieves **71%** overall success rate (avg **57%**), outperforming **Act (best of 6)** (**45%**), **BUTLER** (beam search, best of 8, trained on $10^5$ trajectories/task: **37%**, a **+34%** absolute gain), and **$\text{BUTLER}_g$** (greedy: **22%**).
+  * Even the *worst* ReAct prompt trial (**48%**) beats the *best* Act and BUTLER trials, with relative gains over controlled Act ranging from +33% to +90% (average +62%).
+  * **Inner Monologue Ablation (`ReAct-IM`)** `[Section 4, Table 3, Appendix B.2]`: Replacing ReAct's sparse thoughts with dense external-feedback thoughts (which reiterate the current goal/subgoal without tracking subgoal completion, next-subgoal transitions, or commonsense object-location priors) drops performance from **71% $\to$ 53%** (best of 6) and **57% $\to$ 48%** (avg), losing on 5 of 6 task types (`Pick`, `Heat`, `Cool`, `Look`, `Pick 2`; ahead only on `Clean`: 68 vs. 58 best).
+* **WebShop (500 test instructions, 1.18M products, 1-shot prompting)** `[Section 4, Table 4]`:
+  * **ReAct** achieves **66.6** Score and **40.0%** Success Rate, outperforming **Act** (62.3 / 30.1%), **IL** (1,012 human trajectories: 59.9 / 29.1%), and **IL+RL** (+10,587 training instructions: 62.4 / 28.7%) by **+10% absolute SR**, while still trailing **Human Expert** performance (82.1 / 59.6%).
+* **Cross-Model Generalization & Controllability**:
+  * **GPT-3 (`text-davinci-002`, greedy)** outperforms PaLM-540B under ReAct prompting on both a 500-question HotpotQA validation subset (**30.8** vs. 29.4 EM) and all 134 ALFWorld games (**78.4%** vs. 70.9% SR) `[Appendix A.1, Table 5]`.
+  * **Human-in-the-loop thought editing** `[Appendix A.3, Figure 5]`: Editing just two intermediate thoughts in an ALFWorld trajectory (deleting a hallucinated belief and adding a commonsense search hint) redirects the agent's entire downstream policy to solve the task without weight updates or manual step-by-step teleoperation.
+
+### Limitations
+1. **In-context prompt ceiling:** Complex domains with large action spaces require more demonstrations than fit within an LLM's context window `[Section 6]`.
+2. **Rigid interleaving & repetition loops:** Enforcing Thought-Action-Observation turns constrains reasoning flexibility relative to CoT and frequently produces repetitive action loops under greedy decoding `[Section 3.3, Table 2, Footnote 4]`.
+3. **Brittle recovery from weak retrieval:** Empty or off-topic observations account for 23% of HotpotQA failures, and prompted models struggle to pivot queries effectively `[Section 3.3, Table 2]`.
+4. **Prompting scale threshold:** Few-shot ReAct underperforms baselines on smaller models (8B–62B) unless finetuned on task trajectories `[Section 3.3, Figure 3]`.
+5. **Remaining gap to supervised SoTA & human experts:** Prompted ReAct still lags supervised QA/verification SoTA and expert WebShop exploration/query reformulation `[Table 1, Section 4, Table 4]`.
+6. **External environment safety risks:** Granting LLMs live web or physical action spaces risks accessing private information or executing harmful actions if unconstrained `[Ethics Statement]`.
+
+## Data Science & Engineering Takeaways
+* **When to adopt this approach:** Use ReAct whenever an agent must combine multi-step planning or verification with external tools, APIs, databases, or stateful environments—especially when factual auditability, low hallucination rates, and human-in-the-loop debuggability matter.
+* **When NOT to use it:** Avoid pure few-shot ReAct on small models ($\le$ 62B class without trajectory finetuning), on tasks that are purely closed-book reasoning (where CoT/CoT-SC is more flexible and avoids tool-formatting overhead), or when your retrieval/tool backend frequently returns noisy or empty payloads without fallback logic.
+* **Implementation gotchas:**
+  * **Guard against Thought/Action repetition loops:** Greedy decoding easily traps ReAct agents in repeating identical queries or invalid environment commands `[Section 3.3, Appendix D.2.2]`; enforce explicit step budgets, loop detection, or fallback policies (e.g., $\text{ReAct} \to \text{CoT-SC}$).
+  * **Use sparse thoughts for long horizons:** For multi-dozen-step workflows, forcing a verbose thought before every atomic action bloats context and degrades planning (as shown by `ReAct-IM` losing 18 SR points on ALFWorld); prompt or train the agent to think at subgoal boundaries and state transitions `[Section 2, Section 4]`.
+  * **Invest in tool/retriever ergonomics:** Because 23% of HotpotQA failures stemmed from unhelpful search outputs `[Table 2]`, upgrading from brittle exact-match APIs to hybrid/semantic retrieval and clear error/suggestion messages yields direct accuracy gains.
+  * **Finetune for smaller models rather than over-stuffing prompts:** Bootstrapping even ~3,000 verified ReAct trajectories dramatically outperforms scaling up prompt examples and transfers better than CoT finetuning because the model learns *how to retrieve and reason* rather than memorizing stale facts `[Section 3.3, Figure 3]`.
+* **Comparison to modern alternatives:** ReAct established the canonical `Thought` $\to$ `Action` $\to$ `Observation` loop underlying modern tool-calling agents. Contemporary agent harnesses extend this foundation with structured JSON/code-action tool schemas (replacing ad-hoc string parsing like `Search[...]`), dedicated reasoning tokens, programmatic context compaction for long horizons, multi-trajectory search/verification (e.g., Best-of-$N$, MCTS), and RL post-training over full multi-turn trajectories rather than pure few-shot prompting or SFT bootstrapping.
+
+---
+
 <!-- source: papers/2302.04761_toolformer_language_models_can_teach_themselv.md -->
 
 ---
