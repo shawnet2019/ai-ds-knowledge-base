@@ -37,8 +37,7 @@ explorer.exe "$(wslpath -w raw/cmu-11768/lectures/<slug>)"
 1. Open `cmu-11-768notebook` and confirm **Sources** is empty (delete any previous item's files first).
 2. Upload the required files for this item:
    - **`L02`–`L14`:** `slides.pdf` + `transcript.md` (`2 sources`)
-   - **`L15`:** `slides.pdf` + YouTube URL (`[https://www.youtube.com/watch?v=87DyyMV0kCY](https://www.youtube.com/watch?v=87DyyMV0kCY)`) (`2 sources`)
-   - **`L16`–`L21`:** `slides.pdf` only (`1 source`)
+   - **`L15`–`L21`:** `slides.pdf` only (`1 source`; refresh when lecture recordings post)
    - **`A1`–`A3`:** `README.md` + `ASSIGNMENT.md` (`2 sources`)
 3. Switch to **Chat**, press **`Ctrl + V`** to paste `gemini_prompt.md`, and run it.
 4. Copy the generated Markdown and save it in VS Code:
@@ -94,7 +93,7 @@ git push
 | **Day 5** | Thu, Dec 17 | `L10`, `L11` + `A2` | Standard lectures + Assignment 2 |
 | **Day 6** | Fri, Dec 18 | `L12`, `L13` + 1–2 pillar papers | Standard lectures + key readings |
 | **Day 7** | Sat, Dec 19 | **Buffer & Quality Audit** | Catch up; spot-check GitHub math & `INDEX.md` |
-| **Day 8** | Sun, Dec 20 | `L14`, `L15` + 1 pillar paper | `L15` uses `slides.pdf` + YouTube URL |
+| **Day 8** | Sun, Dec 20 | `L14`, `L15` + 1 pillar paper | `L15` is slides-only until recording posts |
 | **Day 9** | Mon, Dec 21 | `L16`, `L17`, `L18` | Slides-only lectures |
 | **Day 10** | Tue, Dec 22 | `L19`, `L20`, `L21` + `A3` | Final slides-only lectures + Assignment 3 |
 | **Day 11** | Wed, Dec 23 | Remaining 2–3 pillar papers | Cross-check `recommended_by` tags & rebuild |
@@ -102,7 +101,7 @@ git push
 
 ---
 
-## 7. Refreshing Later Lectures (`L16`–`L21`) When Videos Are Posted
+## 7. Refreshing Later Lectures (`L15`–`L21`) When Videos Are Posted
 
 Already-downloaded PDFs and transcripts are cached and skipped automatically:
 

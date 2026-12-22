@@ -4,14 +4,18 @@ A structured, citation-backed knowledge base synthesized from public AI, ML, and
 
 ## Structure
 - `adapters/` — Per-course ingestion plugins outputting a unified schema.
-- `scripts/` — Pipeline scripts for ingestion, Gemini Notebook synthesis prep, and bundle generation.
-- `courses/` — Canonical, timestamp-cited Markdown notes per course.
+- `scripts/` — Pipeline scripts for ingestion, synthesis prep, note validation, and bundle generation.
+- `courses/` — Canonical, citation-backed Markdown notes per course.
+- `papers/` — Canonical notes for recurring foundational/pillar papers cross-linked by course lectures.
 - `playbooks/` — Living Data Science decision guides synthesized across courses.
+- `docs/` — Schema and metadata documentation (`docs/METADATA_SCHEMA.md`).
+- `llms.txt` / `llms-full.txt` — Generated index and full-text LLM retrieval bundles.
 
-## Courses
+## Courses & Papers
 
-- [CMU 11-768: AI Agents](courses/cmu-11768/)
-- [CMU 11-711: Advanced Natural Language Processing](courses/cmu-11711/)
+- [CMU 11-768: AI Agents](courses/cmu-11768/) (`21/21` lectures, `3/3` assignments)
+- [CMU 11-711: Advanced Natural Language Processing](courses/cmu-11711/) (`2/27` items)
+- [Pillar Papers](papers/) (`3` papers: Toolformer, ReAct, DeepSeekMath)
 
 ## Course ingestion
 
