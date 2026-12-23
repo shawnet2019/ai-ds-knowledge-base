@@ -5636,6 +5636,120 @@ All downstream evaluations use prompted zero-shot setups without in-context exam
 
 ---
 
+<!-- source: papers/2307.13854_webarena_a_realistic_web_environment_for_buil.md -->
+
+---
+paper_id: "2307.13854"
+title: "WebArena: A Realistic Web Environment for Building Autonomous Agents"
+authors: ["Shuyan Zhou", "Frank F. Xu", "Hao Zhu", "Xuhui Zhou", "Robert Lo", "Abishek Sridhar", "Xianyi Cheng", "Tianyue Ou", "Yonatan Bisk", "Daniel Fried", "Uri Alon", "Graham Neubig"]
+year: 2023
+url: "https://arxiv.org/abs/2307.13854"
+recommended_by: ["cmu-11768:L04", "cmu-11768:L07", "cmu-11768:L16", "cmu-11768:L20", "cmu-11768:L21"]
+tags: [webarena, web-agents, computer-use, agent-evaluation, benchmark-design, accessibility-tree]
+---
+
+# WebArena: A Realistic Web Environment for Building Autonomous Agents (2023)
+
+## Executive Summary
+Prior web and embodied agent benchmarks either rely on simplified synthetic sandboxes or static cached page snapshots evaluated by surface-form action matching, creating a wide gap with real-world browser interaction. **WebArena** (ICLR 2024) closes this gap with a standalone, Docker-packaged, self-hostable web environment built on real open-source applications across **four** common domains (e-commerce, social forums, collaborative software development, and content management), enriched with utility tools (map, calculator, scratchpad) and offline knowledge bases (Wikipedia and technical manuals). Built atop this environment is a benchmark of **812** long-horizon, multi-page tasks (instantiated from **241** templates) graded by **programmatic functional correctness** over execution states and textual answers rather than fixed reference trajectories. Few-shot LLM agents struggle dramatically: the strongest **GPT-4** Chain-of-Thought baseline achieves an end-to-end task success rate of only **14.41%** (without the unachievable-task hint; **11.70%** with it), far below the **78.24%** human performance benchmark.
+
+## Core Method & Architecture
+
+### 1. Environment Formalization & Self-Hosted Application Stack
+WebArena models web execution as a deterministic interactive environment `[Section 2.1]`:
+
+$$
+E = \langle \mathcal{S}, \mathcal{A}, \mathcal{O}, \mathcal{T} \rangle, \qquad \mathcal{T} : \mathcal{S} \times \mathcal{A} \to \mathcal{S}
+$$
+
+Given a high-level natural language intent $i$, an agent selects action $a_t \in \mathcal{A}$ conditioned on $(i, o_t, a_1^{t-1}, o_1^{t-1})$, transitioning the underlying websites to state $s_{t+1} \in \mathcal{S}$ and observation $o_{t+1} \in \mathcal{O}$. A trajectory-level reward function $r(a_1^T, s_1^T)$ checks whether intermediate/final states and any predicted textual answer satisfy $i$ `[Section 2.1]`.
+
+To choose representative web domains, the authors analyzed ~200 real browser history segments and implemented four primary platforms plus utility tools and knowledge bases using real open-source software seeded with authentic scraped data `[Section 2.2, Figure 1, Appendix A.1]`:
+
+| Category / Role | Platform & Open-Source Stack | Data Scale & Simulated User Profile (`[Appendix A.1, A.3]`) |
+| :--- | :--- | :--- |
+| **E-commerce** | **OneStopShop** (Adobe Magento) | ~90K products across >300 categories (prices, options, descriptions, images, reviews; seeded from WebShop/Amazon data); customer with >35 orders over 2 years |
+| **Social Forum** | **Reddit** counterpart (Postmill) | 95 subreddits (top 50 + curated northeast US cities & ML/DL subreddits to support cross-site tasks), 127,390 posts, 661,781 users; active poster/commenter |
+| **Collaborative Dev** | **GitLab** (actual GitLab OSS) | 300 repos ($\ge 10$/language: 80% sampled proportionally from top 90th-percentile stars, 20% from bottom 10th), >1,000 committing accounts; maintainer of OSS + private repos |
+| **Content Management** | **Store CMS** (Adobe Magento Admin) | Official Magento Admin sample store data; shop owner account with full read/write permissions |
+| **Utility Tools** | **OpenStreetMap**, Calculator, Scratchpad | OpenStreetMap scoped to the northeast US region (storage constraint); custom calculator and note scratchpad |
+| **Knowledge Resources** | **English Wikipedia** (Kiwix) & Manuals | Offline English Wikipedia (May 2023 cutoff) + scraped GitLab and Adobe Commerce Merchant documentation, each hosted as a searchable site |
+
+* **Containerized Reproducibility & Deterministic Reset:** Every website ships in a self-contained Docker image (application code, database, data, and dependencies with no external volume mounts) exposed via Gym-style APIs `[Section 1, Section 2.2, Appendix A.2]`. Read-only information-seeking tasks require no reset; state-mutating tasks reset deterministically by stopping/deleting and restarting containers from base images (taking a few seconds to ~1 minute) `[Appendix A.2]`.
+* **Authenticated User Roles:** All accounts are pre-logged in via cached browser cookies so agents encounter realistic role-dependent permissions, private repos, and personal order/post histories `[Section 2.4, Appendix A.3]`.
+
+### 2. Multi-Tab Observation Space & Compound Action Space
+* **Observation Space ($\mathcal{O}$):** Mirrors a real browser by exposing the focused page URL, all open browser tabs (**first web benchmark with multi-tab support**, enabling cross-site comparisons and tool lookups as in `[Figure 2]`), and the focused tab's content in three configurable modes (each optionally cropped to the current viewport) `[Section 2.3, Figure 3]`:
+  1. **HTML DOM tree** (raw web markup);
+  2. **RGB Screenshot** (pixel array);
+  3. **Accessibility tree** (compact DOM subset retaining semantic role, text content, and interactive properties such as `focusable: True`, reducing token overhead while preserving structure).
+* **Action Space ($\mathcal{A}$):** A compound keyboard/mouse/browser action set spanning **12** browser operations plus a `stop [answer]` completion action in the agent harness `[Section 2.4, Figure 4, Appendix A.9 / Figure 7]`:
+  * *Page/Element operations:* `noop`, `click(elem)`, `hover(elem)`, `type(elem, text)` (with optional `press_enter_after=0|1`), `press(key_comb)`, `scroll(dir)`.
+  * *Tab management:* `new_tab`, `tab_focus(index)`, `tab_close` (`close_tab` in prompts).
+  * *URL navigation:* `goto(URL)`, `go_back`, `go_forward`.
+  * *Completion:* `stop [answer]` (emitting `stop [N/A]` if the task is judged unachievable).
+  * **Dual Element Grounding:** Elements can be addressed either by screen coordinates $(x, y)$ or by unique integer element IDs prepended during DOM/accessibility-tree traversal (e.g., `click [1582]` for `[1582] button 'Add to Cart'`), casting element selection as $n$-way choice without changing step-count metrics across modalities `[Section 2.4]`.
+
+### 3. Benchmark Suite (812 Tasks) & Functional Correctness Evaluation
+Annotators explored the self-hosted sites (optionally brainstorming with ChatGPT) to write high-level, multi-step, parameterized **intent templates** (e.g., *"create a `{{site1}}` account identical to my `{{site2}}` one"*), yielding **241** templates instantiated into **812** test tasks (mean `3.3` instantiations/template) `[Section 3.1]`. Every task requires multi-page interaction; by domain (`[Figure 6]`), intents cover **E-commerce (`23.0%`)**, **CMS (`22.4%`)**, **GitLab (`22.2%`)**, **Map (`13.4%`)**, **Reddit (`13.1%`)**, and **Cross-Site (`5.9%`)**.
+
+Tasks span **three** functional categories plus explicit **unachievable tasks** (impossible due to missing evidence, permissions, or unsupported site features, labeled `"N/A"`) `[Section 3.1–3.2, Figure 5]`:
+
+1. **Information Seeking ($r_{\text{info}}(\hat{a}, a^*)$):** Requires traversing multi-page/user-specific state and returning a textual answer $\hat{a}$, graded against double-annotated (third-annotator tie-broken) reference $a^*$ using three scorers `[Section 3.2, Table 1]`:
+   * `exact_match`: binary identity for standardized answers (e.g., `"Samantha Jones"`).
+   * `must_include`: checks that all required key fields/substrings appear regardless of wording or order (e.g., name + email).
+   * `fuzzy_match`: LLM judge (`gpt-4-0613`, `[Appendix A.7]`) scoring semantic equivalence (`correct` $\to 1$; `incorrect` or `partially correct` $\to 0$) for diverse phrasing (e.g., walking/driving duration formats).
+2. **Site Navigation & Content/Config Operations ($r_{\text{prog}}(s)$):** Evaluated programmatically via two-stage scripts written by three JS-proficient authors after full task execution `[Section 3.2, Table 1]`:
+   * **Locator:** Extracts target state via database query, website API call, or JavaScript DOM query on the relevant URL (e.g., fetching the latest post URL from state $s$ and running `document.querySelector('.submission__inner').outerText`).
+   * **Assertion:** Reuses `exact_match` and `must_include` over the located URL/content to verify functional completion regardless of the specific action sequence taken.
+
+### 4. Baseline Web Agents
+The paper benchmarks three LLMs (`GPT-4-0613`, `GPT-3.5-TURBO-16K-0613`, `TEXT-BISON-001`) as 2-shot in-context agents operating over **accessibility trees with element IDs** (plus URL, open tabs, and previous action) `[Section 4, Appendix A.6, Appendix A.9]`:
+* **Prompting Variants:** Direct action prediction (`[Figure 9–10]`) vs. **Chain-of-Thought (CoT)** reasoning before issuing the action (`[Figure 7–8]`), crossed with including or omitting the **Unachievable (UA) hint** (*"If you believe the task is impossible to complete, provide the answer as 'N/A' in the bracket."*).
+* **Execution Controls:** `temperature = 1.0`, `top-p = 0.9` (to encourage exploration; deterministic `T = 0.0` also tested on GPT-3.5), maximum **30** state transitions, and early termination if the same action repeats `>3` times on the same observation or on `3` consecutive invalid actions (`TEXT-BISON-001` gets up to `10` syntax retries) `[Appendix A.6]`.
+
+## Key Results, Ablations & Limitations
+
+### Main End-to-End Task Success Rates (`[Section 3.2, Section 5, Table 2]`)
+Human performance was measured by having **5** CS graduate students complete **170** tasks (one per template across 170 templates), averaging **110s/task** (`74.68%` on information-seeking vs. `81.32%` on other categories; `78.24%` overall) `[Section 3.2]`:
+
+| CoT | UA Hint | Model / Evaluator | Overall SR (%) | Achievable $\text{SR}_{\text{AC}}$ (%) | Unachievable $\text{SR}_{\text{UA}}$ (%) |
+| :---: | :---: | :--- | :---: | :---: | :---: |
+| $\checkmark$ | $\checkmark$ | `TEXT-BISON-001` | 5.05 | 4.00 | 27.78 |
+| $\times$ | $\checkmark$ | `GPT-3.5` | 6.41 | 4.90 | 38.89 |
+| $\checkmark$ | $\checkmark$ | `GPT-3.5` | 8.75 | 6.44 | 58.33 |
+| $\checkmark$ | $\checkmark$ | `GPT-4` | 11.70 | 8.63 | 77.78 |
+| $\times$ | $\times$ | `GPT-3.5` | 5.10 | 4.90 | 8.33 |
+| $\checkmark$ | $\times$ | `GPT-3.5` | 6.16 *(6.28 @ $T=0$)* | 6.06 | 8.33 |
+| $\checkmark$ | $\times$ | `GPT-4` | **14.41** | **13.02** | 44.44 |
+| — | $\checkmark$ | **Human** *(170 templates)* | **78.24** | **77.30** | **100.00** |
+
+*(Deterministic check `[Appendix Table 5]`: `GPT-3.5-TURBO-16K-0613` with CoT and no UA hint scores `6.28%` at `temperature = 0.0` vs. `6.16%` at `temperature = 1.0`.)*
+
+### Key Ablations & Diagnostic Findings
+* **Chain-of-Thought Helps Modestly, but Does Not Close the Horizon Gap:** Adding explicit CoT reasoning raises `GPT-3.5` (with UA hint) by **`+2.34`** percentage points (`6.41% -> 8.75%`), boosting both achievable (`4.90% -> 6.44%`) and unachievable (`38.89% -> 58.33%`) accuracy `[Section 5, Table 2]`.
+* **Prompt Sensitivity & Premature Abstention (UA Hint Ablation):** Under the UA hint, `GPT-4` falsely flags **`54.9%`** of achievable tasks as impossible and aborts early `[Section 5.1]`. Removing the single UA-hint sentence increases `GPT-4` achievable SR from **`8.63% -> 13.02%`** (overall `11.70% -> 14.41%`) while `GPT-4` still organically detects `44.44%` of unachievable tasks. Conversely, removing the UA hint collapses `GPT-3.5`'s unachievable SR (`58.33% -> 8.33%`) and lowers overall SR (`8.75% -> 6.16%`), because `GPT-3.5` hallucinates answers, loops on invalid actions, or exhausts the 30-step limit `[Section 5.1, Table 2]`.
+* **Severe Intra-Template Inconsistency:** Across the **61** templates where GPT models succeeded at least once (no UA hint), `GPT-4` achieves `100%` completion on only **4** templates and `GPT-3.5` on **0** templates `[Section 5.1, Table 3]`. Semantically identical templates produce vastly different execution complexity (e.g., *"Fork metaseq"* vs. *"Fork all repos from Facebook"*).
+* **Three Dominant Agent Failure Modes (`[Section 5.1, Appendix A.10, Figure 11]`):**
+  1. *Lack of Active Exploration & Recovery:* When searching `"Facebook"` on GitLab yields `[2361] link 'Projects 0'` and `[2365] link 'Users 1'`, `GPT-4` stops instead of clicking `Users 1` `[Figure 11 left]`.
+  2. *Observation Bias:* Agents latch onto salient homepage summaries instead of navigating to the requested report—e.g., returning recent best-sellers from the CMS homepage instead of generating the 2022 historical report `[Appendix A.10]`.
+  3. *Granular Observation & History Neglect:* Agents ignore already-populated inputs and `PREVIOUS ACTION`—e.g., repeatedly issuing `type [2430] [DMV area]` even though `[5172] StaticText 'DMV area'` is already present in the search box—until hitting the step cap `[Figure 11 right, Appendix A.10]`.
+* **LLM-as-Judge Validation (`fuzzy_match`):** On `40` manually audited outputs, `gpt-4-0613` agreed with humans on **`39/40`** (`97.5%`). Across the `82` benchmark tasks requiring `fuzzy_match`, `49` (`60%`) are dates or time durations; both `gpt-4-0613` and `gpt-4-1106-preview` score **`100%`** on synthetic suites of `900` date-format and `900` duration-format equivalence pairs `[Appendix A.8, Table 6]`.
+
+### Limitations
+1. **Text-Only Baseline Agents:** Although WebArena supports RGB screenshots, all baseline agents run strictly on text accessibility trees and cannot leverage visual layout cues `[Section 2.3, Section 4]`.
+2. **Geographic & Operational Scope Constraints:** OpenStreetMap is restricted to the northeast US due to data storage limits, and resetting state-mutating Docker containers adds seconds to ~1 minute of latency per write-heavy evaluation `[Appendix A.1–A.2]`.
+3. **Domain-Knowledge Floor Even for Humans:** Human performance is `78.24%` (with CS grad students; `50%` of human failures were intent misinterpretation/incomplete answers/partial executions and `50%` off-target), reflecting domain-specific UI familiarity (GitLab merge requests, Magento CMS workflows) `[Section 3.2, Appendix A.5]`.
+4. **Simple Stateless Baselines:** Evaluated agents use only 2-shot in-context prompts with a single `PREVIOUS ACTION` string—omitting episodic memory, skill reuse, hierarchical planning, or backtracking/tree search `[Section 4, Section 5.1, Section 6]`.
+
+## Data Science & Engineering Takeaways
+* **Evaluate Interactive Agents on Functional End States, Not Trajectory Matching:** Whenever building an agent eval harness, pair self-hosted containerized environments with programmatic state/DB/DOM locators (`r_prog`) and structured answer checkers (`exact_match` / `must_include` / audited `fuzzy_match`) so valid alternative workflows are rewarded rather than penalized against a single gold action trace `[Section 1, Section 3.2, Table 4]`.
+* **Prefer Accessibility Trees + Element IDs Over Raw HTML for Text-First Web Agents:** Accessibility trees strip DOM boilerplate while retaining interactive roles, labels, and focusability, and prepended element IDs reduce grounding ambiguity compared to raw CSS/XPath selectors—though vision/multimodal cues are still required when visual layout carries task-critical information `[Section 2.3–2.4, Figure 3]`.
+* **Treat Abstention Prompts as a Calibrated Precision–Recall Knob:** Adding an explicit *"stop with N/A if impossible"* instruction can trigger massive false-positive abstention on capable models (`54.9%` of feasible tasks aborted by GPT-4), whereas omitting it collapses abstention on weaker models (`58.33% -> 8.33%` on GPT-3.5) `[Section 5.1, Table 2]`. Always report achievable ($\text{SR}_{\text{AC}}$) and unachievable ($\text{SR}_{\text{UA}}$) success rates separately when tuning system prompts.
+* **Guard Against Stateless Looping and Observation Bias in Agent Harnesses:** Providing only `PREVIOUS ACTION` causes frontier models to repeat no-op edits or fixate on landing-page summaries `[Appendix A.10, Figure 11]`. Production web agents should track compact action/state diffs across steps, detect repeated-state loops programmatically, and pair exploration with memory/workflow reuse or backtracking search across multi-tab sessions `[Section 5.1, Section 6]`.
+
+---
+
 <!-- source: papers/2310.06770_swe_bench_can_language_models_resolve_real_wo.md -->
 
 ---

@@ -45,5 +45,6 @@
 |---|---|---|---|
 | [ReAct: Synergizing Reasoning and Acting in Language Models](../../papers/2210.03629_react_synergizing_reasoning_and_acting_in_lan.md) | 2022 | L02 | react, reasoning-and-acting, llm-agents, tool-use, chain-of-thought, interactive-decision-making |
 | [Toolformer: Language Models Can Teach Themselves to Use Tools](../../papers/2302.04761_toolformer_language_models_can_teach_themselv.md) | 2023 | L01, L02 | tool-use, self-supervised-learning, llm-agents, api-calling, in-context-learning, gpt-j |
+| [WebArena: A Realistic Web Environment for Building Autonomous Agents](../../papers/2307.13854_webarena_a_realistic_web_environment_for_buil.md) | 2023 | L04, L07, L16, L20, L21 | webarena, web-agents, computer-use, agent-evaluation, benchmark-design, accessibility-tree |
 | [SWE-bench: Can Language Models Resolve Real-World GitHub Issues?](../../papers/2310.06770_swe_bench_can_language_models_resolve_real_wo.md) | 2023 | L06, L14, L16, L21 | swe-bench, coding-agents, agent-evaluation, program-repair, benchmark-design, long-context |
 | [DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models](../../papers/2402.03300_deepseekmath_pushing_the_limits_of_mathematic.md) | 2024 | L09, L10, L11 | grpo, reinforcement-learning, mathematical-reasoning, math-pretraining, policy-optimization, process-supervision |
