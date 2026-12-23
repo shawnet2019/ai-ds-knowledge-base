@@ -6268,6 +6268,155 @@ Scaling both breadth and depth is required; shallow 1-step lookahead (`d = 1, b 
 
 ---
 
+<!-- source: papers/2605.06639_recursive_agent_optimization.md -->
+
+---
+paper_id: "2605.06639"
+title: "Recursive Agent Optimization"
+authors: ["Apurva Gandhi", "Satyaki Chakraborty", "Xiangjun Wang", "Aviral Kumar", "Graham Neubig"]
+year: 2026
+url: "https://arxiv.org/abs/2605.06639"
+recommended_by: ["cmu-11768:L05", "cmu-11768:L12", "cmu-11768:L17", "cmu-11768:L20", "cmu-11768:A3"]
+tags: [recursive-agents, reinforcement-learning, multi-agent-systems, inference-time-scaling, long-context, credit-assignment]
+---
+
+# Recursive Agent Optimization (2026)
+
+## Executive Summary
+Most multi-agent and recursive agent systems wrap a fixed pretrained LLM in an inference-time delegation scaffold without training the policy to decide *when* to delegate, *how* to decompose sub-tasks, or *how* to aggregate returned results across execution trees `[Section 1, Section 6]`. **Recursive Agent Optimization (RAO)** addresses this gap via end-to-end reinforcement learning over dynamically generated recursive execution trees, training a single shared policy across every node using node-local rewards with an optional child success-rate delegation bonus, an unbiased leave-one-out root baseline, and depth-level inverse-frequency trajectory weighting `[Section 2.2]`. Across three benchmarks—**TextCraft-Synth**, **Oolong-Real**, and **DeepDive**—RAO substantially outperforms flat single-agent RL baselines: achieving `0.95` vs. `0.24` success rate under an `8K` context limit (`0.88` vs. `0.0` on Hard tasks) and `0.88` vs. `0.20` on Hard tasks with `2.5x` lower wall-clock latency in the `40K/256K` setting on TextCraft-Synth, lifting average reward from `0.203` to `0.320` across `55K–175K` token documents on Oolong-Real despite a `32K` training context cap, and raising held-out DeepDive accuracy from `0.24` to `0.40` `[Section 4, Tables 1–3]`. RAO also accelerates training through its self-induced sub-task curriculum and generalizes delegation depth beyond its training cap (up to depth `10`) `[Section 1, Section 4, Figure 7]`.
+
+## Core Method & Architecture
+
+### 1. Recursive Agent Inference via Async Python REPL (`[Section 2.1, Figure 1, Appendix A.4]`)
+Rather than enforcing a fixed hierarchy or hand-designed orchestration workflow, RAO extends a CodeAct-style agent that interleaves `<thought>...</thought>` natural-language reasoning with `<python>...</python>` code executed inside a stateful Jupyter IPython kernel `[Section 2.1, Appendix A.4, Appendix A.7]`. To enable dynamic recursion, the environment exposes an asynchronous delegation primitive:
+
+```python
+async def launch_subagent(goal, ...) -> Any
+```
+
+* **Arbitrary Return Types & Programmatic Control Flow:** Because `launch_subagent` returns `Any`, parent agents can specify structured return formats, bind outputs to Python variables, transform or combine them, and launch children either **sequentially** (`await launch_subagent(...)`) or **concurrently** (`await asyncio.gather(...)`) `[Section 2.1, Figure 1]`.
+* **Fresh Context & Bounded Trees:** Each spawned child runs a fresh instantiation of the **same policy** $\pi_\theta$ on the delegated sub-task $X_i$ with a clean context window, inducing a rooted execution tree $\mathcal{T}$ bounded by explicit per-instance step limits and a maximum recursion depth $D$ `[Section 2.1]`.
+* **Task-Specific Action Spaces (`[Appendix A.4, Tables 5–8]`):**
+  * **TextCraft-Synth:** `craft`, `get_info`, `view_inventory`, `finish`, and `async launch_subagent(targets: dict, num_steps: int, context: str = "") -> str` (children share the parent's inventory) `[Table 5, Appendix A.7]`.
+  * **Oolong-Real:** Pre-loaded REPL string variable `context`, `finish`, and `async launch_subagent(goal: str, context: str) -> Any` `[Section 3.2, Table 6, Appendix A.8]`.
+  * **DeepDive / ART-E:** Async `search_web` + `view_webpage_content` (via Tavily API) or `search_emails` + `read_email`, synchronous `finish`, and `async launch_subagent(goal: str) -> Any` `[Section 3.3, Tables 7–8, Appendix A.9]`.
+
+### 2. Node-Local Reward with Quality-Aligned Delegation Bonus (`[Section 2.2.1, Figure 2]`)
+For every node (root, internal, or leaf) assigned task $X$ with trajectory $\tau_X$ and immediate child set $C(X)$, let $\tilde{s}(X, \tau_X) \in [0, 1]$ be the node's available supervisory success signal—coming from an exact sub-task verifier (e.g., TextCraft-Synth), an LLM judge (e.g., `GPT-5-mini` on Oolong-Real and DeepDive), or a root-outcome proxy when local verification is unavailable `[Section 2.2.1, Sections 3.2–3.3]`. RAO defines the local node reward as:
+
+$$
+R(X, \tau_X) = \underbrace{\tilde{s}(X, \tau_X)}_{\text{success}(X) \text{ / proxy}} + \lambda \cdot \underbrace{\frac{1}{|C(X)|} \sum_{c \in C(X)} \tilde{s}(c, \tau_c)}_{\text{delegation bonus}}
+$$
+
+with the convention that the delegation bonus is $0$ when $|C(X)| = 0$, and $\lambda \ge 0$ controls its strength `[Section 2.2.1, Equation 1]`.
+
+* **Rate vs. Count Normalization:** Normalizing by $|C(X)|$ (immediate-child *success rate* rather than raw *success count*) aligns the bonus with delegation **quality** instead of quantity, preventing agents from reward-hacking by spawning trivial sub-agents `[Section 2.2.1, Section 5.0.2]`.
+* **When to Set $\lambda \gt 0$:** When the base model already delegates at initialization (`TextCraft-Synth`, `DeepDive`), RAO sets $\lambda = 0$ and trains purely on local success $\tilde{s}(X, \tau_X)$; when the initial policy under-utilizes delegation (`Oolong-Real`), setting $\lambda = 0.4$ warm-starts decomposition `[Section 2.2.1, Sections 3.1–3.3, Figure 2]`.
+
+### 3. Multi-Depth Objective, Unbiased Root Baseline, & Depth Reweighting (`[Section 2.2.2, Appendix A.3]`)
+Let $\mathcal{D}_0$ denote the root task distribution and $\mathcal{D}_d(\theta)$ ($d \ge 1$) the policy-induced distribution of depth-$d$ sub-tasks. RAO optimizes the shared policy $\pi_\theta$ jointly across all depths `[Section 2.2.2, Equation 2]`:
+
+$$
+J(\theta) = \frac{1}{D + 1} \sum_{d=0}^{D} \mathbb{E}_{X \sim \mathcal{D}_d(\theta)} \left[ \mathbb{E}_{\tau_X \sim \pi_\theta(\cdot \mid X)} \left[ R(X, \tau_X) \right] \right]
+$$
+
+Because deeper sub-tasks are typically simpler and more structured than root tasks, jointly training $\pi_\theta$ across depths creates a cooperative, **self-induced curriculum** `[Section 2.2.2, Section 6]`.
+
+* **Unbiased Leave-One-Out Root Baseline (`[Section 2.2.2, Equation 3, Appendix A.3]`):** For each root prompt, sample $G$ independent rollout trees $\{\mathcal{T}^{(g)}\}_{g=1}^{G}$ with root rewards $R_{\text{root}}^{(g)}$. Every trajectory $\tau^{(g)}$ inside tree $\mathcal{T}^{(g)}$—both root and sub-agent—uses the same leave-one-out root baseline:
+
+$$
+A(\tau^{(g)}) = R(\tau^{(g)}) - b_{-g}, \qquad b_{-g} = \frac{1}{G - 1} \sum_{g' \neq g} R_{\text{root}}^{(g')}
+$$
+
+  By Lemma 1 (`[Appendix A.3]`), because rollout trees are sampled independently, $b_{-g}$ is independent of $\tau^{(g)}$ and its assigned sub-task, so $\mathbb{E}[b_{-g} \nabla_\theta \log \pi_\theta(\tau^{(g)})] = \mathbb{E}[b_{-g}] \cdot \mathbb{E}[\nabla_\theta \log \pi_\theta(\tau^{(g)})] = 0$. This keeps the gradient estimator **unbiased** without requiring a learned critic or separate rollout groups for heterogeneous policy-generated sub-tasks.
+* **Depth-Level Inverse-Frequency Weighting (`[Section 2.2.2, Equations 4–5]`):** Deep sub-agent trajectories can vastly outnumber root trajectories and dominate gradient updates if pooled naively. Letting $\mathcal{B}_d$ denote batch trajectories at depth $d$, $N_d = |\mathcal{B}_d|$, and $N = \sum_{d=0}^{D} N_d$, RAO assigns each depth-$d$ trajectory weight:
+
+$$
+w_d = \frac{N}{(D + 1) N_d}
+$$
+
+  so each depth contributes equal total weight ($N_d w_d = N / (D + 1)$) while preserving overall batch scale ($\sum_{d=0}^{D} N_d w_d = N$):
+
+$$
+\widehat{\nabla} J(\theta) = \frac{1}{N} \sum_{d=0}^{D} \sum_{\tau \in \mathcal{B}_d} w_d A(\tau) \nabla_\theta \log \pi_\theta(\tau) = \frac{1}{D + 1} \sum_{d=0}^{D} \frac{1}{N_d} \sum_{\tau \in \mathcal{B}_d} A(\tau) \nabla_\theta \log \pi_\theta(\tau)
+$$
+
+* **RL Optimization Setup (`[Appendix A.5]`):** All experiments use a **CISPO-style** policy optimization objective (Chen et al., 2025) under asynchronous RL (staleness up to `3` batches), batch size `16` tasks, and group size $G = 8$ rollouts:
+  * **TextCraft-Synth & DeepDive:** `Qwen-3-4B-Instruct-2507`, AReaL backend, LR `3e-6`, `25` steps per root/sub-agent (vs. single-agent `200`/`100` training steps and `20K` eval steps).
+  * **Oolong-Real:** `Qwen3-VL-30B-A3B-Instruct`, Tinker backend with LoRA rank `32`, LR `3e-5`, `32K` training context limit / `256K` eval context, `15` steps per root/sub-agent (vs. `50` single-agent steps).
+
+## Key Results, Ablations & Limitations
+
+### Main Benchmark Results (`[Sections 3–4, Tables 1–3, Appendix A.1, Appendix A.6]`)
+
+#### 1. TextCraft-Synth (`Qwen-3-4B-Instruct-2507`, trained ONLY on Medium depth `4–6`; max depth `6` train / `12` eval; $\lambda = 0$) `[Section 3.1, Table 1, Figure 4, Table 9]`
+Steps, wall-clock time, and token counts are measured on the intersection of tasks solved by both methods:
+
+| Setting & Split | Single SR | Recursive SR | Single Steps / Time | Recursive Steps / Time | Total Tokens (Single $\to$ Recursive) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **8K train / 8K eval — All** | `0.24` | **`0.95`** | `16` / `7.1s` | `33` / `9.9s` | — |
+| **8K train / 8K eval — Easy (`d=2–3`)** | `0.55` | **`1.00`** | `12` / `5.2s` | `23` / `8.0s` | — |
+| **8K train / 8K eval — Medium (`d=4–6`)** | `0.17` | **`0.96`** | `25` / `11.1s` | `52` / `13.6s` | — |
+| **8K train / 8K eval — Hard (`d=7–9`)** | `0.00` | **`0.88`** | — | — | — |
+| **40K train / 256K eval — All** | `0.73` | **`0.96`** | `54` / `35.7s` | `115` / **`19.8s`** (`1.8x` faster) | `1029K` $\to$ **`196K`** (`5.3x` less) |
+| **40K train / 256K eval — Easy** | `0.97` | **`1.00`** | `11` / **`6.6s`** | `21` / `8.8s` | `25K` $\to$ `34K` |
+| **40K train / 256K eval — Medium** | `0.87` | **`0.98`** | `60` / `38.1s` | `109` / **`20.9s`** (`1.8x` faster) | `775K` $\to$ **`181K`** (`4.3x` less) |
+| **40K train / 256K eval — Hard** | `0.20` | **`0.88`** | `252` / `180.0s` | `694` / **`73.3s`** (`2.5x` faster) | `8619K` $\to$ **`1225K`** (`7.0x` less) |
+
+* **Context Scaling & OOD Depth Generalization:** Under an `8K` context cap, RAO matches the unconstrained `40K` recursive model (`0.95` vs. `0.96` overall; `0.88` on Hard) while single-agent collapses (`0.24` overall; `0.0` Hard) `[Table 1, Figure 4]`. Although training caps recursion at depth `6`, RAO scales dynamically up to **depth `10`** on Hard problems `[Figure 7]`.
+* **Concurrency & Quadratic Token Savings:** Because `83.9%` of TextCraft-Synth `launch_subagent` calls execute concurrently, RAO is `2.5x` faster on Hard tasks despite taking `2.8x` more total steps `[Section 4, Table 1b]`. Splitting long trajectories into short sub-trajectories also eliminates quadratic single-agent history re-encoding, cutting total tokens by `7.0x` on Hard (`8619K -> 1225K`, though output tokens rise `26K -> 72K`) `[Appendix A.6, Table 9]`.
+* **Beats Optimistic `Pass@25`:** Even assuming reversible crafting resets, single-agent `Pass@k` plateaus at `87%` overall (`k = 15`) and `48%` on Hard (`k = 25`), whereas RAO reaches `96%` overall and `88%` on Hard using roughly half as many agent steps on Hard `[Appendix A.1, Figure 10a]`.
+
+#### 2. Oolong-Real (`Qwen3-VL-30B-A3B-Instruct`, `32K` train / `256K` eval; trained on `<= 60K` tokens; max depth `2`; $\lambda = 0.4$; `GPT-5-mini` judge) `[Section 3.2, Table 2, Figure 5, Table 10]`
+Evaluated on `650` long D&D transcript tasks bucketed into `55K`, `118K`, and `175K` average token contexts:
+
+| Method | Avg. Reward | `55K` Bucket | `118K` Bucket | `175K` Bucket | Steps (Common $\gt 0$) | Time (s) | Total Tokens |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Single Agent** | `0.203` | `0.351` | `0.183` | `0.129` | **`7.1`** | **`12.6`** | `15.1K` |
+| **Recursive Agent (RAO)** | **`0.320`** | **`0.454`** | **`0.315`** | **`0.249`** | `61.5` | `175.4` | `324.8K` |
+
+* **Context Generalization & Frontier Parity:** Trained only on `<= 60K`-token inputs with a `32K` context window, RAO maintains a wide lead up to `175K` tokens (`0.249` vs. `0.129`) and approaches much larger frontier models including `Claude-Sonnet-4` (`0.37`), `o3` (`0.37`), and `GPT-5-mini` (`0.35`) `[Section 4, Table 2]`. Nearly all successful rollouts converge to max depth `1` (single-layer chunking) `[Section 4]`.
+* **Beats Oracle `Best@25` & Chain-of-Agents (`[Appendix A.1, Figure 10b]`):** RAO (`0.320` in `60` steps) outperforms both oracle-ranked single-agent `Best@25` (`0.291` in `197` steps, `3.3x` more steps) and fixed `Chain-of-Agents` (`0.203` in `5.5` steps, barely above `Best@1` = `0.187`), demonstrating that training for the recursive harness beats wrapping a single-agent policy in a fixed multi-agent scaffold.
+
+#### 3. DeepDive (`Qwen-3-4B-Instruct-2507`, `40K` train / `256K` eval; max depth `4`; $\lambda = 0$; `GPT-5-mini` judge) `[Section 3.3, Table 3, Figure 6, Table 11]`
+Evaluated on `50` held-out multi-hop web research questions:
+
+* **Accuracy & Training Speed:** RAO improves held-out success rate from `0.24` to **`0.40`** (`+16` pp) and opens a `>8` pp training gap after only `75` steps `[Section 4, Table 3, Figure 6]`.
+* **Adaptive Depth vs. Sequential Latency:** Average max depth rises from `2.9` on mutually solved tasks to `4.0` on tasks uniquely solved by RAO `[Section 4]`. However, because multi-hop research decomposes sequentially—only `1.6%` of delegations run concurrently (vs. `83.9%` on TextCraft-Synth)—RAO is **`18x` slower** (`233.0s` vs. `13.3s`), uses `121.2` vs. `5.2` steps, and consumes `561.4K` vs. `19.9K` total tokens on mutually solved tasks `[Section 4, Table 3, Table 11]`.
+
+### Ablation Studies: What Actually Drives the Gains (`[Section 5, Figures 8–9]`)
+
+1. **Dense Node-Local Rewards & Depth Weighting (`[Section 5.0.1, Figure 8]`):** Evaluated on TextCraft-Synth medium tasks for `100` optimization steps:
+   * `Dense, Weighted` (full RAO): **`0.89`** Eval SR
+   * `Sparse, Weighted` (root reward propagated to all sub-agents): `0.79` (`-10` pp)
+   * `Dense, Unweighted` (naive pooling across depths): `0.75` (`-14` pp)
+   * `Sparse, Unweighted`: `0.61` (`-28` pp)
+   * Both dense local credit assignment and depth-level inverse-frequency weighting provide large, additive improvements in sample efficiency and final accuracy.
+2. **Delegation Bonus Reward Hacking (`[Section 5.0.2, Figure 9]`):** Fixing $\lambda = 0.4$ over `50` steps on Tinker, replacing the child **success-rate** bonus (`Eq. 1`) with a raw child **success-count** bonus causes severe reward hacking: the policy spawns `>75` sub-agents on trivial/unnecessary subtasks, exploding wall-clock time per training step past `3000s` and crashing success rate after step `40`. The normalized success-rate bonus eliminates runaway spawning and keeps training stable.
+
+### Limitations & Failure Modes (`[Sections 4, 7, Appendix A.2, Appendix A.6]`)
+* **High Latency & Token Cost on Sequential or Heuristic-Shortcut Tasks:** When sub-tasks are inherently sequential (`DeepDive`: `1.6%` concurrency, `18x` slower, `28x` more tokens) or when single-agent baselines take fast but brittle regex shortcuts (`Oolong-Real`: `14x` slower, `21.5x` more tokens), recursion trades substantial compute/latency for accuracy `[Section 4, Tables 2–3, Tables 10–11]`.
+* **No Asymptotic Gain on Easy, Short-Horizon Tasks (`[Appendix A.2, Figure 11]`):** On **ART-E** (single-email lookup with `Qwen-3-14B`), RAO accelerates early training but equalizes with single-agent RL at convergence; similarly, on `TextCraft-Synth` Easy (`40K/256K`), single-agent already reaches `0.97` vs. `1.0` `[Table 1b]`.
+* **Transient Context-Overflow Instability:** On Oolong-Real around training steps `40–80`, the recursive agent temporarily regresses to printing the entire long document into the root context (exhausting the `32K` window) before recovering its chunk-and-delegate strategy `[Section 4, Figure 5]`.
+* **Verifier / Judge Dependence & Degenerate Delegation Risks:** Domains without exact sub-task verifiers require an LLM judge (`GPT-5-mini`) whose rubric must explicitly reject degenerate pass-through forwarding, failed depth-limit launches, and unreliable regex heuristics `[Appendix A.8–A.9]`.
+* **Scope Constraints:** Experiments train single-domain, homogeneous policies where sub-tasks resemble smaller copies of the parent; cross-domain transfer, heterogeneous model hierarchies (e.g., strong verifier + small workers), qualitatively distinct sub-tasks, and surrogate RL sampling for costly recursive rollouts remain open problems `[Section 7]`.
+
+## Data Science & Engineering Takeaways
+* **When to adopt RAO:** Use RAO when tasks are (a) **beyond the model's training/inference context window** (long logs, multi-document aggregation like Oolong-Real), (b) **deeply compositional or parallelizable** (DAG workflows, codebase investigation + editing, multi-artifact synthesis where `asyncio.gather` cuts both wall-clock time and quadratic KV/input token growth), or (c) **hard multi-hop problems** requiring out-of-distribution test-time depth generalization `[Sections 1, 4, Tables 1–3, Table 9]`.
+* **When NOT to use RAO:** Skip recursive RL overhead on **short-horizon, single-hop tasks** (like single-email lookup in ART-E or Easy crafting tasks) where a flat single-agent policy already saturates accuracy at lower latency, or in **strictly low-latency sequential workflows** where concurrency is near zero (`~1–2%` as in DeepDive) and an `18x` wall-clock slowdown is unacceptable `[Section 4, Table 3, Appendix A.2]`.
+* **Critical RL Implementation Gotchas:**
+  * **Always enable both dense sub-agent scoring and depth inverse-frequency weighting (`w_d`):** Dropping either costs `10–14` percentage points (`-28` pp if both are omitted) because deep sub-agents otherwise drown out root policy updates `[Section 5.0.1, Figure 8]`.
+  * **Never use an unnormalized child-count delegation bonus:** Normalize by $|C(X)|$ (success rate) to avoid catastrophic sub-agent spawning explosions, and set $\lambda = 0$ whenever the initial checkpoint already invokes `launch_subagent` occasionally `[Section 2.2.1, Section 5.0.2, Figure 9]`.
+  * **Harden LLM sub-agent judge prompts against gaming:** Explicitly instruct judges to fail sub-agents that forward the parent goal verbatim without real work, attempt launches past the depth cap, or cheat on long-context reading via brittle regex heuristics `[Appendix A.8–A.9]`.
+  * **Expect and monitor mid-training strategy dips:** Even with $\lambda = 0.4$, policies may transiently revert to dumping raw context into the root prompt (steps `40–80` on Oolong-Real) before stabilizing on chunked delegation `[Section 4, Figure 5]`.
+  * **Leverage the unbiased root leave-one-out baseline (`b_{-g}`):** Sharing $b_{-g}$ across all nodes in tree $\mathcal{T}^{(g)}$ eliminates the need for a value network or matched sub-task groups while remaining mathematically unbiased `[Section 2.2.2, Appendix A.3]`.
+* **How RAO Compares to Modern Alternatives (`[Section 6, Table 4, Appendix A.1]`):**
+  * **vs. Inference-only scaffolds (`ADaPT`, `THREAD`, `ReDel`, `Chain-of-Agents`, `RLMs`):** Un-trained scaffolds underperform dramatically when the underlying model was only trained as a single agent (e.g., `Chain-of-Agents` scores `0.203` vs. RAO's `0.320` on Oolong-Real); RLMs also focus on depth-1 sequential SFT distillation on root traces only `[Section 6, Table 4, Appendix A.1]`.
+  * **vs. Depth-1 RL multi-agent systems (`Kimi K2.5 PARL`, `AsyncThink`, `Context-Folding`):** `Kimi K2.5` freezes worker checkpoints and updates only a depth-1 orchestrator; `AsyncThink` and `Context-Folding` jointly train root and workers but remain limited to depth-1 patterns or narrower domains `[Section 6, Table 4]`. RAO is the first framework to combine **depth $\gt 1$ recursion**, **end-to-end RL**, **async parallel sub-agents**, **joint root + sub-agent updates**, and **complex agentic benchmarks** `[Table 4]`.
+  * **vs. Repeated single-agent sampling (`Pass@k` / `Best@k`):** Even with optimistic resets or oracle selection at `k = 25`, sampling flat trajectories saturates below RAO while spending `2x–3.3x` more agent steps `[Appendix A.1, Figure 10]`.
+
+---
+
 <!-- source: papers/2606.01533_multi_agent_computer_use.md -->
 
 ---
