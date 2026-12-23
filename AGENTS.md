@@ -50,13 +50,13 @@ uv run python -m scripts.prep_synthesis --course cmu-11768
   2. Post a short batch summary comment (`add_issue_comment`) with the commit hash, tags, and total bundled doc count.
 
 ## 5. Remaining Paced Schedule & Source Notes
-- **Current Baseline:** `29` bundled canonical docs (`24/24` CMU 11-768 + `2/27` CMU 11-711 + `3` pillar papers).
+- **Current Baseline:** `35` bundled canonical docs (`24/24` CMU 11-768 + `2/27` CMU 11-711 + `9` pillar papers).
 - **Completed:**
-  - **CMU 11-768 (`24/24`):** `L01–L21` (`L01–L14` from `slides.pdf` + `transcript.md`; `L15–L21` from `slides.pdf` only, refresh later when lecture recordings post) and `A1–A3` (`README.md` + `ASSIGNMENT.md`).
+  - **CMU 11-768 (`24/24`):** `L01–L21` (`L01–L14` from `slides.pdf` + `transcript.md`; `L15–L21` published from `slides.pdf`, with YouTube fallback URLs & `transcript.md` now cached locally for transcript enrichment) and `A1–A3` (`README.md` + `ASSIGNMENT.md`).
   - **CMU 11-711 (`2/27`):** `L01–L02`.
-  - **Pillar Papers (`3`):** `Toolformer (2302.04761)`, `ReAct (2210.03629)`, `DeepSeekMath (2402.03300)`.
-- **Batch 6 (Complete):** `L19`, `L20`, `L21` *(done, `slides.pdf` only; refresh later when videos post)*.
-- **Batch 7 (Complete):** `A1`, `A2`, `A3` *(done, `README.md` + `ASSIGNMENT.md`)*.
-- **Batch 8 (In Progress):** `ReAct (2210.03629)` (`fb01051`) and `DeepSeekMath (2402.03300)` (`722a87e`) done; `4–6` remaining recurring pillar papers (e.g., `SWE-bench`, `WebArena`, etc.) across mini-batches of 3 via `scripts.ingest_paper`.
+  - **Pillar Papers (`9` — Batch 8 Complete):** `Toolformer (2302.04761)`, `ReAct (2210.03629)`, `DeepSeekMath (2402.03300)`, `SWE-bench (2310.06770)`, `WebArena (2307.13854)`, `VisualWebArena (2401.13649)`, `Tree Search for LM Agents (2407.01476)`, `MACU (2606.01533)`, `RAO (2605.06639)`.
+- **Deferred Maintenance (Staged Locally in `raw/cmu-11768/`):**
+  - **Enrich `L15–L21` notes:** Official YouTube recordings (`FALLBACK_VIDEO_URLS` in `adapters/cmu_11768.py`) and verified `transcript.md` files are cached locally; ready to add `video_url` + timestamped spoken insights to published `L15–L21` notes.
+  - **Optional slide audit (`L03`, `L08`, `L09`, `L11`, `L13`):** Genuine `cmu-agents.com/slides/*.pdf` decks are now cached locally (replacing the pre-PR-#2 companion reports/decks); optionally cross-check 1 PDF per thread for any slide-only figures/equations.
 - **Other Active Tracks:** `CMU 11-711` (`L03` onward, `2/27` complete).
 - **Stage 2:** `playbooks/` synthesis + DuckDB FTS index.

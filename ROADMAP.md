@@ -12,7 +12,8 @@
 - Hardened `normalize_latex()` in `scripts/build_bundles.py` to leave existing `$$...$$` display math blocks (such as `\\[6pt]` line breaks) untouched.
 
 ## Remaining manual audit
-- Optionally cross-check `L03`, `L08`, `L09`, `L11`, and `L13` against their newly resolved `cmu-agents.com/slides/*.pdf` decks if any slide-only figures were omitted when those notes were originally synthesized from transcripts + companion papers.
+- Enrich published `L15–L21` notes with `video_url` and timestamped spoken insights from the newly cached `transcript.md` files (official YouTube recordings wired via `FALLBACK_VIDEO_URLS` in `adapters/cmu_11768.py`).
+- Optionally cross-check `L03`, `L08`, `L09`, `L11`, and `L13` against their refreshed local `cmu-agents.com/slides/*.pdf` decks if any slide-only figures were omitted when those notes were originally synthesized from transcripts + companion papers.
 
 ## Next engineering increments
 1. Add URL reachability checks with retries, caching, and offline mode.

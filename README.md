@@ -15,7 +15,7 @@ A structured, citation-backed knowledge base synthesized from public AI, ML, and
 
 - [CMU 11-768: AI Agents](courses/cmu-11768/) (`21/21` lectures, `3/3` assignments)
 - [CMU 11-711: Advanced Natural Language Processing](courses/cmu-11711/) (`2/27` items)
-- [Pillar Papers](papers/) (`3` papers: Toolformer, ReAct, DeepSeekMath)
+- [Pillar Papers](papers/) (`9` papers: Toolformer, ReAct, DeepSeekMath, SWE-bench, WebArena, VisualWebArena, Tree Search for LM Agents, MACU, RAO)
 
 ## Course ingestion
 

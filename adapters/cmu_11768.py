@@ -13,6 +13,18 @@ from adapters.link_classifier import classify_schedule_links
 BASE_URL = "https://www.cmu-agents.com"
 COURSE_YAML = Path("courses/cmu-11768/course.yaml")
 
+# Official CMU AI Agents 2026 YouTube recordings not yet linked on cmu-agents.com/#/schedule.
+# Scraped schedule video URLs always take precedence if/when posted on the course website.
+FALLBACK_VIDEO_URLS: dict[int, str] = {
+    15: "https://www.youtube.com/watch?v=qX8_ct9cqC0",  # 15. Orchestration and Monitoring
+    16: "https://www.youtube.com/watch?v=rhj9AdsWDYM",  # 17. AI Agents for Human Work
+    17: "https://www.youtube.com/watch?v=t3zeTlQBt3Y",  # 18. Multi-agent Interaction
+    18: "https://www.youtube.com/watch?v=BpIVqnbSwuM",  # 19. Rethinking Human-AI Collaboration in the Agentic Era
+    19: "https://www.youtube.com/watch?v=0ju3yJP47JM",  # 20. Reranking and Critic Models
+    20: "https://www.youtube.com/watch?v=ynZna2zE-Dk",  # 21. Search and Planning
+    21: "https://www.youtube.com/watch?v=Npwta2MZFEk",  # 22. How to Trust Your AI Agents
+}
+
 
 def parse_schedule_card(card: dict, lec_num: int) -> CourseItem | None:
     lines = card["lines"]
@@ -27,6 +39,9 @@ def parse_schedule_card(card: dict, lec_num: int) -> CourseItem | None:
     # Skip non-lecture calendar entries (e.g., holidays, project hours) with no media
     if not slides_url and not video_url:
         return None
+
+    if video_url is None:
+        video_url = FALLBACK_VIDEO_URLS.get(lec_num)
 
     return CourseItem(
         item_id=f"L{lec_num:02d}",

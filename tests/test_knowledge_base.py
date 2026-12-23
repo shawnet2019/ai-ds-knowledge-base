@@ -4,6 +4,7 @@ from pathlib import Path
 
 from adapters.base import CourseItem
 from adapters.cmu_11711 import VIDEO_URLS, _title_from_description, parse_schedule_row
+from adapters.cmu_11768 import FALLBACK_VIDEO_URLS, parse_schedule_card
 from adapters.link_classifier import classify_schedule_links
 from scripts.build_bundles import normalize_latex, parse_markdown
 from scripts.validate_notes import validate
@@ -295,6 +296,28 @@ class KnowledgeBaseTests(unittest.TestCase):
             extra_urls["Black Hat USA 2026: OpenAI Hugging Face incident"],
             "https://www.youtube.com/watch?v=87DyyMV0kCY",
         )
+
+    def test_cmu_11768_fallback_video_urls_fill_missing_recordings_without_overriding(self):
+        card_without_video = {
+            "lines": ["Tue, Oct 20", "Frameworks 2: Orchestration and Monitoring"],
+            "links": [
+                {"text": "Lecture 15 slides", "href": "https://www.cmu-agents.com/slides/lecture-15-orchestration-and-monitoring.pdf"},
+            ],
+        }
+        item = parse_schedule_card(card_without_video, 15)
+        self.assertIsNotNone(item)
+        self.assertEqual(item.video_url, FALLBACK_VIDEO_URLS[15])
+
+        card_with_video = {
+            "lines": ["Tue, Oct 20", "Frameworks 2: Orchestration and Monitoring"],
+            "links": [
+                {"text": "Lecture 15 slides", "href": "https://www.cmu-agents.com/slides/lecture-15-orchestration-and-monitoring.pdf"},
+                {"text": "Lecture 15 recording", "href": "https://www.youtube.com/watch?v=custom12345"},
+            ],
+        }
+        item_with_video = parse_schedule_card(card_with_video, 15)
+        self.assertIsNotNone(item_with_video)
+        self.assertEqual(item_with_video.video_url, "https://www.youtube.com/watch?v=custom12345")
 
 
 if __name__ == "__main__":
