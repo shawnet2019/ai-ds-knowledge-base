@@ -6119,3 +6119,149 @@ Despite training RL solely on English CoT prompts from GSM8K and MATH, `DeepSeek
   * **vs. PPO:** GRPO removes the learned critic and GAE tuning, slashing memory and implementation complexity while matching or exceeding PPO on sparse-reward reasoning tasks; PPO remains preferable in dense-reward, continuous-control, or single-rollout environments where sampling $G$ trajectories per prompt is infeasible.
   * **vs. Offline RFT / DPO:** Online sampling (`Online RFT`, `GRPO`) consistently beats offline baselines once the policy diverges from SFT `[Figure 5]`, and GRPO's negative-gradient penalization outperforms positive-only filtering (`Online RFT`).
   * **vs. Modern RLVR / Post-DeepSeekMath GRPO variants:** DeepSeekMath paired GRPO with learned outcome/process reward models (`GRPO+OS` / `GRPO+PS`); subsequent reasoning systems (e.g., DeepSeek-R1 and modern RLVR pipelines) adopt GRPO with deterministic rule-based verifiers (unit tests, symbolic math checkers) to sidestep the ~20% PRM noise and neural RM reward-hacking bottlenecks highlighted in `[Section 5.2.3]`, and refine GRPO's per-sequence length and standard-deviation normalization to avoid length/difficulty biases.
+
+---
+
+<!-- source: papers/2407.01476_tree_search_for_language_model_agents.md -->
+
+---
+paper_id: "2407.01476"
+title: "Tree Search for Language Model Agents"
+authors: ["Jing Yu Koh", "Stephen McAleer", "Daniel Fried", "Ruslan Salakhutdinov"]
+year: 2024
+url: "https://arxiv.org/abs/2407.01476"
+recommended_by: ["cmu-11768:L19", "cmu-11768:L20"]
+tags: [tree-search, best-first-search, inference-time-compute, web-agents, value-functions, test-time-scaling]
+---
+
+# Tree Search for Language Model Agents (2024)
+
+## Executive Summary
+Autoregressive language-model (LM) web agents suffer from compounding errors over multi-step horizons because greedy or single-sample action selection cannot recover once an agent enters an unproductive state. **Tree Search for Language Model Agents** (arXiv 2024; published in *TMLR* 09/2025) introduces the first inference-time **best-first tree search** algorithm that explores, backtracks, and prunes trajectories directly inside live, realistic web environments using an off-the-shelf multimodal LM value function with self-consistency scoring. Because the search wrapper operates purely at inference time without retraining the base policy, it is complementary to existing prompt-based, Set-of-Marks (SoM), and caption-augmented agents. Evaluated across the full benchmarks with a strict 5-step execution cap, tree search boosts a `GPT-4o + SoM` agent on **VisualWebArena** by **39.7% relative** (`18.9% -> 26.4%`, setting a new state of the art) and boosts `GPT-4o` on **WebArena** by **28.0% relative** (`15.0% -> 19.2%`), while demonstrating monotonic gains as test-time compute scales `[Abstract, Section 1, Table 2]`.
+
+## Core Method & Architecture
+
+### 1. Problem Formulation in Live Web Environments
+Web automation is modeled as a deterministic partially observable Markov decision process (POMDP) `[Section 2.1, Section 3]`:
+
+$$
+E = (\mathcal{S}, \mathcal{A}, \Omega, \mathcal{T}), \qquad \mathcal{T} : \mathcal{S} \times \mathcal{A} \to \mathcal{S}, \qquad R : \mathcal{S} \times \mathcal{A} \to \{0, 1\}
+$$
+
+Starting from initial state $s_0$ and natural-language instruction $I$ (plus any task input images on VisualWebArena), the agent executes discrete browser actions $(a_0, \dots, a_t) \in \mathcal{A}$ drawn from the **12** (Visual)WebArena primitives (`click`, `hover`, `type`, `press`, `new_tab`, `tab_focus`, `tab_close`/`close_tab`, `goto`, `go_back`, `go_forward`, `scroll`, `stop`) to reach a goal state $s^*$ with sparse terminal reward $R(s^*) = 1$ `[Section 2.1, Table 1, Section 3, Figure 7]`. Unlike prior LLM tree-search methods restricted to pure text generation or toy simulators, every branch transition here executes inside the actual website simulator and incorporates external environmental feedback `[Section 1, Section 2.3]`.
+
+### 2. Model-Based Value Function with Self-Consistency
+Because realistic web environments lack dense intermediate rewards and hide private backend simulator state $s_t$ (e.g., database records), the search heuristic is a prompted multimodal value function $f_v$ that estimates $\mathbb{E}[R(s_t)]$ from the instruction and observable history `[Section 3.2]`:
+
+$$
+v_t = f_v(I, \{o_1, \dots, o_t\}) \in [0, 1]
+$$
+
+* **Multi-Step Visual Prompting (`[Section 4.1, Appendix A.3.2, Figure 11]`):** Unlike single-frame evaluators, $f_v$ conditions on the user intent $I$ (including any intent reference images), the **last-$d$ webpage screenshots** along the candidate trajectory, the action history, the agent's latest response, and the current URL. The system prompt explicitly defines evaluation rules for **three** task archetypes—*Information seeking* (must emit `stop [answer]`), *Site navigation* (final screenshot and URL must land on the exact target page/comment/item), and *Content modification* (changes must be committed, not merely drafted) `[Figure 11]`.
+* **Three-Level Rubric & Self-Consistency Marginalization (`[Section 4.1, Appendix A.3.2]`):** For each reasoning chain, $f_v$ outputs two structured fields—`Status: "success" | "failure"` and `On the right track to success: "yes" | "no"`—mapped to discrete scores:
+
+$$
+r_k =
+\begin{cases}
+1.0 & \text{if status is success} \\
+0.5 & \text{if status is failure and on the right track} \\
+0.0 & \text{otherwise (off-track failure or invalid output)}
+\end{cases}
+$$
+
+To reduce evaluation variance and convert coarse ternary labels into a fine-grained priority score, the authors sample $n = 20$ Chain-of-Thought (CoT) paths from `GPT-4o` using ancestral sampling ($T = 1.0, \text{top-}p = 1.0$) and average them:
+
+$$
+v_t = \frac{1}{n} \sum_{k=1}^{n} r_k \in [0, 1]
+$$
+
+Calling $f_v$ costs roughly **half** the API spend of an action-prediction call (`GPT-4o + SoM` action prediction is `~2x` more expensive due to few-shot examples and structured page text) `[Section 4.1, Footnote 4]`.
+
+### 3. Best-First Tree Search Algorithm & Reset-Replay Backtracking
+At execution step $t$, the agent runs a bounded best-first search (loosely inspired by $A^*$) controlled by **four** hyperparameters: max search depth $d$, branching factor $b$, max search budget $c$ (node expansions per step), and early-termination threshold $\theta$ `[Section 3.3, Figure 1, Appendix A.4, Algorithm 1]`:
+
+1. **Initialization:** Initialize max-priority queue frontier $\mathcal{F} \leftarrow \{\}$, best state $\hat{s}_t \leftarrow s_t$, best score $\hat{v}_t \leftarrow 0$ ($-\infty$ in `[Algorithm 1]`), and expansion counter $s \leftarrow 0$ `[Section 3.3, Algorithm 1]`.
+2. **Pop & Evaluate:** While $s \lt c$, pop the highest-priority node $(s_p, v_{\text{prev}}) \leftarrow \text{pop}(\mathcal{F})$, backtrack and replay its action sequence to reach $s_p$, evaluate $v_p = f_v(I, \{o_1, \dots, o_p\})$, increment $s \leftarrow s + 1$, and update $(\hat{s}_t, \hat{v}_t)$ whenever $v_p \gt \hat{v}_t$ ($v_p \ge \hat{v}_t$ in `[Algorithm 1]`).
+3. **Termination Check:** Break immediately if $v_p \ge \theta$ (likely goal state found) or $s \ge c$ (search budget exhausted) `[Section 3.3, Algorithm 1]`.
+4. **Top-$b$ Branching with Lazy Parent-Score Queuing:** If branch depth $|(s_0, \dots, s_p)| \lt d$, generate **20** CoT action samples from base policy $f_\phi(o_p)$ via nucleus sampling ($T = 1.0, \text{top-}p = 0.95$), aggregate action counts, and select the top-$b$ actions $\{a_p^1, \dots, a_p^b\}$ `[Section 3.3, Section 4.1]`. Each candidate $a_p^i$ is executed to produce $s_p^i$ and pushed onto $\mathcal{F}$ paired with the **parent's** score $v_p$:
+
+$$
+\mathcal{F} \leftarrow \mathcal{F} \cup \{(v_p, s_p^i)\}, \qquad i = 1, \dots, b
+$$
+
+Deferring child evaluation until pop time avoids immediate backtracking calls for every sibling, cutting simulator overhead `[Section 3.3, Footnote 2]`.
+5. **Commit & Advance:** Clear $\mathcal{F}$ and $s$, navigate to $\hat{s}_t$, and advance $t$ by the number of actions separating $s_t$ and $\hat{s}_t$ `[Algorithm 1]`.
+6. **Reset-and-Replay Backtracking (`[Section 5.4, Appendix A.4.1]`):** Each frontier entry stores the exact action sequence from the initial task state $s_0$. Switching branches resets the environment to $s_0$ and replays the target sequence from step 1 rather than clicking browser `go_back`, because `go_back` drops scroll positions and partially entered form text `[Section 5.4, Appendix A.4.1]`.
+
+### 4. Experimental Setup & Agent Backbones
+All main experiments evaluate the full **910** VisualWebArena (VWA) and **812** WebArena (WA) benchmarks using a `1280 x 2048` viewport, `3840`-token text truncation, default search budget `d = 5, b = 5, c = 20`, and a hard cap of **5** executed steps (`Max Steps = 5`) `[Section 4, Section 4.1, Appendix A.3.1]`:
+* **Multimodal SoM (VWA):** `GPT-4o` (`gpt-4o-2024-05-13`) and `GPT-4o-mini` prompted with Set-of-Marks screenshots, interactable element ID text, and 3 in-context examples `[Section 4.1, Appendix A.2.1, Figures 7–8]`.
+* **Caption-Augmented (VWA):** `Llama-3-70B-Instruct` and `Llama-3.1-70B-Instruct` receiving accessibility trees enriched with `BLIP-2` image captions and 3 in-context examples `[Section 4.1, Appendix A.2.1, Figure 9]`.
+* **Text-Only (WA):** `GPT-4o` and `Llama-3-70B-Instruct` receiving raw accessibility trees and 2 in-context examples `[Section 4.1, Appendix A.3.1, Figure 10]`.
+
+## Key Results, Ablations & Limitations
+
+### Main Benchmark Results (`[Section 4.2, Table 2, Appendix A.2.1, Table 8]`)
+Even when capped at **5** executed steps, tree search beats both its 5-step no-search counterpart and prior **30-step** no-search baselines across frontier and open-weight policies:
+
+| Benchmark | Agent Model | Value Function | Max Steps | No Search | + Search | Relative $\Delta$ |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| **VWA** | `Llama-3-70B-Instruct + captions` *(Koh et al., 2024)* | — | 30 | 9.8% | — | — |
+| **VWA** | `GPT-4o + SoM` *(Koh et al., 2024)* | — | 30 | 19.8% | — | — |
+| **VWA** | `ICAL` *(Sarch et al., 2024)* | — | 30 | 23.4% | — | — |
+| **VWA** | `Llama-3-70B-Instruct + captions` *(App. Table 8)* | `LLaVA-1.6-34B` | 5 | 7.6% | 13.5% | `+77.6%` |
+| **VWA** | `Llama-3-70B-Instruct + captions` | `GPT-4o` | 5 | 7.6% | 16.7% | **`+119.7%`** |
+| **VWA** | `Llama-3.1-70B-Instruct + captions` *(App. Table 8)* | `GPT-4o` | 5 | 9.1% | 16.2% | `+78.0%` |
+| **VWA** | `GPT-4o-mini + SoM` *(App. Table 8)* | `GPT-4o-mini` | 5 | 9.1% | 14.4% | `+58.2%` |
+| **VWA** | `GPT-4o + SoM` | `GPT-4o` | 5 | 18.9% | **26.4%** | **`+39.7%`** |
+| **WA** | `GPT-4o` *(Zhou et al., 2024b)* | — | 30 | 13.1% | — | — |
+| **WA** | `GPT-4 + Reflexion` *(Pan et al., 2024)* | — | 30 | 15.6% | — | — |
+| **WA** | `AutoWebGLM` *(Lai et al., 2024)* | — | 30 | 18.2% | — | — |
+| **WA** | `AutoEval` / `BrowserGym` / `SteP` / `AgentOccam-Judge` | — | 30 | `20.2%–45.7%` | — | — |
+| **WA** | `Llama-3-70B-Instruct` | `GPT-4o` | 5 | 7.6% | 10.1% | `+32.3%` |
+| **WA** | `GPT-4o` | `GPT-4o` | 5 | 15.0% | **19.2%** | **`+28.0%`** |
+
+*Note:* Higher-scoring WA systems (`SteP` `33.5%`, `GUI-API Hybrid Agent` `35.8%`, `AgentOccam` `43.1%`, `AgentOccam-Judge` `45.7%` in `[Table 2]`) rely on domain-specific site guidelines, APIs, or observation engineering that are orthogonal to—and combinable with—tree search `[Section 4.2]`. Fully open-source pairing (`Llama-3-70B-Instruct` + `LLaVA-1.6-34B` value function) still yields `+77.6%` relative gain (`7.6% -> 13.5%`), and self-guided `GPT-4o-mini` improves `+58.2%` (`9.1% -> 14.4%`) `[Appendix A.2.1, Table 8]`.
+
+### Ablations on 200-Task VWA Subset (`[Section 5.1, Figures 2–3, Tables 3–4]`)
+* **Test-Time Compute Scaling (Search Budget $c$, `[Figure 2]`):** With $d = 5, b = 5$, success rate rises monotonically with max node expansions $c$: even minimal search (`c = 5`) jumps **`+30.6%`** relative (`24.5% -> 32.0%`), and `c = 20` reaches **`37.0%`** (`+51.0%` relative).
+* **Joint Scaling of Depth $d$ and Breadth $b$ (`[Table 3]`, fixed `c = 20`):**
+
+| Depth $d$ | Branch $b$ | Success Rate ($\uparrow$) | Relative $\Delta$ |
+| :---: | :---: | :---: | :---: |
+| 0 | 1 | 24.5% | `0%` |
+| 1 | 3 / 5 | 26.0% / 32.0% | `+6%` / `+31%` |
+| 2 | 3 / 5 | 31.5% / 35.0% | `+29%` / `+43%` |
+| 3 | 5 | 35.5% | `+45%` |
+| 5 | 5 | **37.0%** | **`+51%`** |
+
+Scaling both breadth and depth is required; shallow 1-step lookahead (`d = 1, b = 5`, `32.0%`) captures significant gains, while deeper trees (`d = 5, b = 5`, `37.0%`) unlock multi-step recovery.
+* **Value Function & Self-Consistency Ablation (`[Table 4]`):**
+
+| Value Function | Success Rate ($\uparrow$) | Key Takeaway |
+| :--- | :---: | :--- |
+| None (no search) | 24.5% | Greedy single-trajectory baseline |
+| `GPT-4o` (no SC, $n = 1$) | 28.5% | Single-sample scoring is noisy (`+4.0` pp) |
+| `LLaVA-v1.6-34B` (w/ SC, $n = 20$) | 30.0% | Open single-image VLM w/ SC beats single-sample `GPT-4o` |
+| `GPT-4o` (w/ SC, $n = 5$) | 32.5% | Moderate marginalization (`+4.0` pp over $n = 1$) |
+| `GPT-4o` (w/ SC, $n = 20$) | **37.0%** | Strongest learned heuristic (`+8.5` pp over $n = 1$) |
+| Groundtruth VWA Reward (sparse $\{0, 1\}$) | **43.5%** | Oracle upper bound; reveals `6.5` pp headroom for better value models |
+
+* **Tree Search vs. Trajectory-Level Reranking (`[Section 5.1, Figure 3]`):** Sampling $n \in \{1, \dots, 7\}$ complete trajectories from `GPT-4o` and reranking them with the identical $f_v$ plateaus around **`30%`** at `n = 7`—underperforming compute-matched tree search at `c = 5` (`32.0%`, roughly equal compute to `n = 5`) and trailing `c = 20` (`37.0%`) by `7.0` pp, while lacking intermediate pruning and destructive-action gating.
+
+### Stratified Breakdowns & Qualitative Mechanics (`[Section 5.2–5.3, Tables 5–7, Appendix A.1]`)
+* **By Action Difficulty (VWA, `GPT-4o`, `[Table 5]`):** Gains peak on **Medium** tasks (4–9 human actions: `12.7% -> 22.2%`, **`+75%`**) where $d = 5$ matches the planning horizon, alongside **Hard** (`10.2% -> 14.9%`, `+47%`, still constrained by $d = 5$ and the 5-step execution cap) and **Easy** (`34.2% -> 42.3%`, `+24%`).
+* **By Website (`[Tables 6–7]`):** Improvements generalize across all environments—largest on VWA **Shopping** (`20.0% -> 29.0%`, `+45%`), VWA **Classifieds** (`18.4% -> 26.5%`, `+44%`), and WA **CMS** (`11.0% -> 16.5%`, `+50%`), with solid lifts on WA **Reddit** (`+33%`), **GitLab** (`+30%`), **Map** (`+22%`), **Shopping** (`+17%`), and VWA **Reddit** (`+20%`).
+* **Failure Modes Fixed (`[Section 5.3, Appendix A.1, Figures 1, 4–6]`):** Tree search eliminates compounding loops (e.g., `VWA Shopping #256`, recovering when adding a second canned fruit rather than getting lost on the homepage), hedges stochastic nucleus sampling (`VWA Classifieds #48` and `VWA Shopping #96`), and succeeds even with imperfect value scores (`WA CMS #14`, committing to the correct trajectory at $v = 0.68$ when budget $c$ expires).
+
+### Limitations
+1. **Latency, Cost, and Replay Overhead (`[Section 5.4, Appendix A.4.1]`):** Budget $c = 20$ requires up to **`20x`** more LM calls per search step, compounded by full environment reset-and-replay from $s_0$ on every backtrack.
+2. **Irreversible / Destructive Actions (`[Section 5.4]`):** Real-world web actions with external side effects (e.g., submitting an e-commerce purchase) cannot be undone by resetting and replaying; safe deployment requires destructive-action classifiers/domain blocklists integrated into $f_v$, learned world models for simulated lookahead, or restricting live search to reversible sandboxes.
+3. **Vision-Centric, Domain-Specific Value Function (`[Section 5.4, Appendix A.3.2]`):** The default $f_v$ relies heavily on webpage screenshots rather than full accessibility-tree text, partly explaining smaller relative gains on text-heavy WA (`+28.0%`) than visual VWA (`+39.7%`), and requires domain adaptation (e.g., code execution traces) for non-GUI domains like software engineering.
+
+## Data Science & Engineering Takeaways
+* **Adopt Best-First Tree Search Over Best-of-$N$ Trajectory Reranking When Environments Support State Reset:** Even a tiny search budget (`c = 5`, `d = 5`, `b = 5`) beats 7-trajectory reranking (`32.0%` vs. `~30%`) at comparable compute by pruning dead-end branches early rather than rolling out doomed trajectories to completion `[Section 5.1, Figures 2–3]`.
+* **Invest in Value Function Variance Reduction (Self-Consistency) Before Swapping Policy Backbones:** Marginalizing $n = 20$ CoT value samples lifts `GPT-4o` search from `28.5% -> 37.0%`, and even a single-image open VLM (`LLaVA-1.6-34B` with $n = 20$ SC, `30.0%`) outperforms single-sample `GPT-4o` (`28.5%`)—yet a `6.5` pp gap remains to the `43.5%` oracle reward, making trained process/value models a high-leverage optimization `[Section 5.1, Table 4]`.
+* **Never Rely on Browser `go_back` for Live-Environment Backtracking:** `go_back` silently drops scroll offsets, dynamic JS state, and partially typed inputs; implement deterministic action-sequence replay from a clean checkpoint (or VM/container snapshots where available), and use **lazy child scoring** (queuing children at parent value $v_p$) to avoid redundant backtracks during expansion `[Section 3.3 Footnote 2, Section 5.4, Appendix A.4.1]`.
+* **Do Not Deploy Unconstrained Live Tree Search on Production Side-Effecting Surfaces:** Only run real-environment tree search in fully reversible/sandboxed domains (code repositories, spreadsheets, staging simulators) unless every branch expansion passes through a destructive-action gate or a learned world-model simulator `[Section 5.4]`.
+* **Use Tree Search as a Drop-In Multiplier for Cheaper or Open-Weight Agents:** Pairing `Llama-3-70B-Instruct` with search (`+119.7%` with `GPT-4o` $f_v$, `+77.6%` with open `LLaVA-1.6-34B` $f_v$) or self-guided `GPT-4o-mini` (`+58.2%`) narrows the gap to unsearched frontier models, and orthogonally stacks with domain-engineered harnesses like `SteP` or `AgentOccam` `[Section 4.2, Table 2, Appendix A.2.1, Table 8]`.
